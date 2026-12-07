@@ -1,0 +1,251 @@
+name: Deploy
+
+# CD for the server (docs/markdown/dev/architecture/deploy.md). The client is deployed by
+# Vercel's own Git integration.
+#
+#   push to main      build → staging → production (after a person approves)
+#   run by hand       on develop or release/*: build → staging
+#   run with a digest redeploy an earlier image; no build, no migration
+#
+# The image is built once and the same digest goes to both environments. Until the
+# repository variable DEPLOY_PLATFORM is set, only the build runs.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Rollback: an earlier image digest (sha256:…). Empty builds this commit."
+        required: false
+        type: string
+
+# One deploy at a time, and never cancel one halfway through a migration.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/siet-kmitl-inceptio/cmas-server
+  # For `prisma generate` only; the migrate step gets the environment's real URLs.
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/placeholder
+  DIRECT_URL: postgresql://postgres:postgres@localhost:5432/placeholder
+
+jobs:
+  guard:
+    name: Branch is deployable and CI passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      checks: read
+    steps:
+      - uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        with:
+          egress-policy: audit
+
+      - name: Check the branch
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/develop | refs/heads/release/*) ;;
+            *)
+              echo "::error::Deploy from main, develop or release/* only, not $GITHUB_REF."
+              exit 1
+              ;;
+          esac
+
+      # On a push, CI starts at the same moment as this workflow: wait for its gate.
+      - name: Wait for CI gate on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          for _ in $(seq 1 100); do
+            result=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=CI%20gate&filter=latest" \
+              --jq '.check_runs[0] | select(.status == "completed") | .conclusion')
+            if [ "$result" = "success" ]; then exit 0; fi
+            if [ -n "$result" ]; then
+              echo "::error::CI gate finished with '$result' on $SHA."
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::No finished CI gate for $SHA after 25 minutes."
+          exit 1
+
+  image:
+    name: Server image
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.pick.outputs.digest }}
+    steps:
+      - uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.digest == ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: inputs.digest == ''
+
+      # No cache: a release image is built from what the registries serve today.
+      - name: Build and push
+        id: build
+        if: inputs.digest == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: app/server/Dockerfile.prod
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+      - name: Pull the pushed image
+        if: inputs.digest == ''
+        env:
+          REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        run: docker pull "$REF"
+
+      # Stops the release before any environment sees the image.
+      - name: Scan for vulnerabilities
+        if: inputs.digest == ''
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+
+      - name: Record the contents (SBOM)
+        if: inputs.digest == ''
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          artifact-name: server-sbom.spdx.json
+
+      - name: Attest provenance
+        if: inputs.digest == ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Choose the digest to deploy
+        id: pick
+        env:
+          BUILT: ${{ steps.build.outputs.digest }}
+          ROLLBACK: ${{ inputs.digest }}
+        run: |
+          digest="${ROLLBACK:-$BUILT}"
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::'$digest' is not an image digest."
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Server image: \`$IMAGE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  staging:
+    name: Staging
+    needs: image
+    if: vars.DEPLOY_PLATFORM != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: $/.github/actions/deploy
+        with:
+          image: ${{ env.IMAGE }}@${{ needs.image.outputs.digest }}
+          platform: ${{ vars.DEPLOY_PLATFORM }}
+          database-url: ${{ secrets.DATABASE_URL }}
+          direct-url: ${{ secrets.DIRECT_URL }}
+          migrate: ${{ inputs.digest == '' }}
+          api-url: ${{ vars.API_URL }}
+          client-url: ${{ vars.CLIENT_URL }}
+          github-token: ${{ github.token }}
+
+  production:
+    name: Production
+    needs: [image, staging]
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_PLATFORM != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The required reviewer on this environment is the human approval step.
+    environment: production
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+        with:
+          egress-policy: audit
+
+      # GitHub creates a missing environment on first use, with no protection at all.
+      # Refuse to deploy rather than ship without anyone having approved.
+      - name: Require a reviewer on the production environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          rules=$(gh api "repos/$REPO/environments/production" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length')
+          if [ "$rules" = "0" ]; then
+            echo "::error::The production environment has no required reviewer."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: $/.github/actions/deploy
+        with:
+          image: ${{ env.IMAGE }}@${{ needs.image.outputs.digest }}
+          platform: ${{ vars.DEPLOY_PLATFORM }}
+          database-url: ${{ secrets.DATABASE_URL }}
+          direct-url: ${{ secrets.DIRECT_URL }}
+          migrate: ${{ inputs.digest == '' }}
+          api-url: ${{ vars.API_URL }}
+          client-url: ${{ vars.CLIENT_URL }}
+          github-token: ${{ github.token }}

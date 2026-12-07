@@ -20,4 +20,7 @@
 # What ships to production.
 /app/server/Dockerfile.prod                  @tp-job @Natjama-ma @Limerreen
 /app/client/Dockerfile.prod                  @tp-job @Natjama-ma @Limerreen
+/app/client/vercel.mjs                       @tp-job @Natjama-ma @Limerreen
+/scripts/smoke.mjs                           @tp-job @Natjama-ma @Limerreen
+/.gitleaksignore                             @tp-job @Natjama-ma @Limerreen
 /docker-compose.prod.yml                     @tp-job @Natjama-ma @Limerreen
