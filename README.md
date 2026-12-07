@@ -141,16 +141,18 @@ Each app deploys independently. They share nothing but the API contract and
 
 ## Deploy
 
-| App          | Target           | Root directory | Image                        |
-| ------------ | ---------------- | -------------- | ---------------------------- |
-| `app/client` | Vercel           | `app/client`   | — (static build)             |
-| `app/server` | Railway / Fly.io | `app/server`   | `app/server/Dockerfile.prod` |
-| Database     | Supabase         | —              | —                            |
+| App          | Target               | How it ships                                                   |
+| ------------ | -------------------- | -------------------------------------------------------------- |
+| `app/client` | Vercel               | Git integration, Root Directory `app/client`, `vercel.mjs`     |
+| `app/server` | not chosen yet (#74) | `.github/workflows/deploy.yml` builds `Dockerfile.prod` → GHCR |
+| Database     | Supabase             | `prisma migrate deploy`, run by the same workflow              |
 
-Set each platform's build "root directory" to the relevant `app/*` folder so it
-installs only that workspace and the two apps can ship on independent
-schedules. `docker-compose.prod.yml` runs the production images locally if you
-want to check an image before pushing it.
+The server image builds from the **repository root**
+(`docker build -f app/server/Dockerfile.prod .`), not from `app/server`. Vercel
+proxies `/api` to the server so the sign-in cookie stays same-site. Setup,
+rollback and post-deploy checks:
+[deploy.md](docs/markdown/dev/architecture/deploy.md).
+`docker-compose.prod.yml` runs the production images locally.
 
 CI runs on every PR to `develop` or `main` and on every push to them:
 `.github/workflows/ci.yml` runs its jobs in parallel (format, lint, typecheck,
