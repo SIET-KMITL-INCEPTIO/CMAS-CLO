@@ -46,7 +46,9 @@ const row = (over: Partial<AtRiskRow> = {}): AtRiskRow => ({
   name: "หนึ่ง",
   level: "COURSE_FAIL",
   failedClos: [],
-  overdue: [],
+  missing: 0,
+  countedActivities: 4,
+  ifZero: null,
   totalScore: 42.5,
   coursePassed: false,
   ...over,
@@ -80,7 +82,7 @@ describe("FollowUpTable", () => {
     expect(screen.getByText("ยังไม่มีรายชื่อนักศึกษา")).toBeTruthy()
     cleanup()
     render(<FollowUpTable {...props({ rows: [] })} />)
-    expect(screen.getByText("ไม่มีนักศึกษาที่ต่ำกว่าเกณฑ์ใด และไม่มีใครขาดส่ง")).toBeTruthy()
+    expect(screen.getByText("ไม่มีนักศึกษาที่ต่ำกว่าเกณฑ์ใด และทุกคนมีคะแนนครบ")).toBeTruthy()
   })
 })
 

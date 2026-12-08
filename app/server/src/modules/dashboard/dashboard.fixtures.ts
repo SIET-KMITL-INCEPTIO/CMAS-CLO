@@ -11,7 +11,7 @@ import { DashboardService } from "./dashboard.service.js"
  * Two CLOs, each measured by one activity (weight 50, out of 10).
  *   s1  9 / 8  → 90 / 80, total 85: passes everything
  *   s2  9 / 3  → 90 / 30, total 60: course passes, CLO 2 below the 60 mark
- *   s3  —      → nothing scored: NOT_EVALUATED, never at risk
+ *   s3  —      → nothing scored: NOT_EVALUATED, never at risk (would fail if left blank)
  *   s5  2 / 2  → 20 / 20, total 20: fails the course
  *   s6  withdrawn
  */
@@ -31,8 +31,8 @@ export function snapshot(over: Partial<CourseSnapshot["course"]> = {}): CourseSn
     ...over,
   }
   const activities = [
-    { id: "a1", name: "Quiz 1", weight: 50, maxScore: 10, closedAt: null, passMark: null },
-    { id: "a2", name: "Quiz 2", weight: 50, maxScore: 10, closedAt: null, passMark: null },
+    { id: "a1", name: "Quiz 1", weight: 50, maxScore: 10, passMark: null },
+    { id: "a2", name: "Quiz 2", weight: 50, maxScore: 10, passMark: null },
   ]
   const sc = (studentId: string, activityId: string, score: number) => ({
     studentId,

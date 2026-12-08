@@ -15,7 +15,6 @@ const CLO_TH = { PASS: "ผ่าน", AT_RISK: "ยังไม่ผ่าน"
 const ACT_TH = {
   SCORED: null,
   EXCUSED: "ยกเว้น",
-  OVERDUE: "ขาดส่ง",
   MISSING: "ยังไม่มีคะแนน",
 } as const
 
@@ -95,9 +94,7 @@ function Result({ r }: { r: StudentResult }) {
                 </td>
                 <td className="num tnum text-[14px]">
                   {a.score === null ? (
-                    <span className={a.status === "OVERDUE" ? "text-bad" : "text-dim"}>
-                      {ACT_TH[a.status] ?? "—"}
-                    </span>
+                    <span className="text-dim">{ACT_TH[a.status] ?? "—"}</span>
                   ) : (
                     <>
                       {n2(a.score)}

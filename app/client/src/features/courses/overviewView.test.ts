@@ -8,7 +8,9 @@ const row = (over: Partial<AtRiskRow> = {}): AtRiskRow => ({
   name: "หนึ่ง",
   level: "CLO_BELOW",
   failedClos: [],
-  overdue: [],
+  missing: 0,
+  countedActivities: 4,
+  ifZero: null,
   totalScore: 40,
   coursePassed: null,
   ...over,
@@ -35,26 +37,24 @@ describe("why", () => {
     expect(why(row({ level: "COURSE_FAIL" }), 50)).toBe("คะแนนรวมต่ำกว่าเกณฑ์ผ่าน 50%")
   })
 
-  it("a failed CLO wins over the total, and overdue work is added after it", () => {
-    expect(
-      why(
-        row({
-          level: "COURSE_FAIL",
-          failedClos: [failed()],
-          overdue: [
-            { activityId: "a1", name: "Quiz 1" },
-            { activityId: "a2", name: "Lab" },
-          ],
-        }),
-        50,
-      ),
-    ).toBe("ต่ำกว่าเกณฑ์ CLO 1 (−20) · ขาดส่ง Quiz 1, Lab")
+  it("a failed CLO wins over the total", () => {
+    expect(why(row({ level: "COURSE_FAIL", failedClos: [failed()], missing: 2 }), 50)).toBe(
+      "ต่ำกว่าเกณฑ์ CLO 1 (−20)",
+    )
   })
 
-  it("an overdue-only row has just the overdue part", () => {
-    expect(
-      why(row({ level: "OVERDUE", overdue: [{ activityId: "a1", name: "Quiz 1" }] }), 50),
-    ).toBe("ขาดส่ง Quiz 1")
+  it("at risk only if the blanks stay 0: how many are waited for, and what would fail", () => {
+    const base = { level: "AT_RISK_IF_ZERO" as const, missing: 1 }
+    expect(why(row({ ...base, ifZero: { failCourse: true, failingClos: [1] } }), 50)).toBe(
+      "รอคะแนน 1 จาก 4 กิจกรรม · ถ้าที่เหลือเป็น 0 ไม่ผ่านรายวิชา",
+    )
+    expect(why(row({ ...base, ifZero: { failCourse: false, failingClos: [1, 2] } }), 50)).toBe(
+      "รอคะแนน 1 จาก 4 กิจกรรม · ถ้าที่เหลือเป็น 0 ไม่ผ่าน CLO 1, 2",
+    )
+  })
+
+  it("a student only waiting for scores says how many", () => {
+    expect(why(row({ level: "INCOMPLETE", missing: 3 }), 50)).toBe("รอคะแนน 3 จาก 4 กิจกรรม")
   })
 
   it("a missing gap counts as 0", () => {
@@ -67,7 +67,8 @@ describe("LEVEL", () => {
     expect(Object.fromEntries(Object.entries(LEVEL).map(([k, v]) => [k, v[1]]))).toEqual({
       COURSE_FAIL: "bad",
       CLO_BELOW: "warn",
-      OVERDUE: "warn",
+      AT_RISK_IF_ZERO: "warn",
+      INCOMPLETE: "nil",
     })
   })
 })

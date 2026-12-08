@@ -7,7 +7,8 @@ import type { AtRiskRow, Attainment } from "../dashboard/dashboard.types.ts"
 export const LEVEL: Record<AtRiskRow["level"], [string, Tone]> = {
   COURSE_FAIL: ["ไม่ผ่านรายวิชา", "bad"],
   CLO_BELOW: ["ต่ำกว่าเกณฑ์ CLO", "warn"],
-  OVERDUE: ["ขาดส่งงาน", "warn"],
+  AT_RISK_IF_ZERO: ["เสี่ยงถ้าไม่ส่ง", "warn"],
+  INCOMPLETE: ["ยังประเมินไม่ครบ", "nil"],
 }
 
 /** Why this student is on the follow-up list (followWhy of the prototype). */
@@ -21,7 +22,13 @@ export function why(r: AtRiskRow, passCriteria: number) {
           .join(", "),
     )
   else if (r.level === "COURSE_FAIL") parts.push(`คะแนนรวมต่ำกว่าเกณฑ์ผ่าน ${n2(passCriteria)}%`)
-  if (r.overdue.length) parts.push(`ขาดส่ง ${r.overdue.map((o) => o.name).join(", ")}`)
+  if (r.missing > 0 && (r.level === "AT_RISK_IF_ZERO" || r.level === "INCOMPLETE"))
+    parts.push(`รอคะแนน ${r.missing} จาก ${r.countedActivities} กิจกรรม`)
+  if (r.ifZero)
+    parts.push(
+      "ถ้าที่เหลือเป็น 0 " +
+        (r.ifZero.failCourse ? "ไม่ผ่านรายวิชา" : `ไม่ผ่าน CLO ${r.ifZero.failingClos.join(", ")}`),
+    )
   return parts.join(" · ")
 }
 

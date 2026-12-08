@@ -48,13 +48,21 @@ describe("attainment", () => {
 })
 
 describe("atRisk", () => {
-  it("lists a course fail before a CLO below the mark, and never the unscored", async () => {
+  it("lists a course fail, then a CLO below the mark, then who would fail on blanks", async () => {
     const { service } = setup()
     const r = await service.atRisk("k1")
     expect(r.data.map((x) => [x.studentId, x.level])).toEqual([
       ["s5", "COURSE_FAIL"],
       ["s2", "CLO_BELOW"],
+      ["s3", "AT_RISK_IF_ZERO"],
     ])
+    // The unscored student is followed up but never counted as at risk (CR-03.1).
+    expect(r.data[2]).toMatchObject({
+      missing: 2,
+      countedActivities: 2,
+      ifZero: { failCourse: true, failingClos: [1, 2] },
+      totalScore: null,
+    })
     expect(r.meta).toEqual({ atRiskCount: 2, notEvaluatedCount: 1, evaluatedCount: 3 })
   })
 

@@ -38,8 +38,9 @@ export default function CourseOverview() {
   const rows = sum?.atRisk.data ?? []
   const nFail = rows.filter((r) => r.level === "COURSE_FAIL").length
   const nClo = rows.filter((r) => r.level === "CLO_BELOW").length
-  const nOver = rows.filter((r) => r.level === "OVERDUE").length
-  const nInc = sum?.atRisk.meta.notEvaluatedCount ?? 0
+  const nZero = rows.filter((r) => r.level === "AT_RISK_IF_ZERO").length
+  const nInc = rows.filter((r) => r.level === "INCOMPLETE").length
+  const nRisk = nFail + nClo + nZero
   const { locked, noScores } = attainmentState(a)
 
   const loading = q.isLoading
@@ -57,7 +58,7 @@ export default function CourseOverview() {
       help={
         <>
           ผลสรุปของทั้งชั้น · เป้าหมายคือทุกคนผ่านทุก CLO จึงนับจำนวนคนที่ยังไม่ผ่าน ·
-          คะแนนที่ยังไม่มีไม่ถูกนับเป็น 0
+          คะแนนที่ยังไม่มีไม่ถูกนับเป็น 0 ยกเว้นคำเตือน “เสี่ยงถ้าไม่ส่ง”
         </>
       }
     >
@@ -90,15 +91,15 @@ export default function CourseOverview() {
             />
             <Stat
               label="นักศึกษาที่ต้องติดตาม"
-              value={enrolledCount ? `${rows.length} / ${enrolledCount}` : "—"}
+              value={enrolledCount ? `${nRisk} / ${enrolledCount}` : "—"}
               sub={
                 enrolledCount === 0
                   ? "ยังไม่มีรายชื่อ"
-                  : (rows.length
-                      ? `ไม่ผ่านรายวิชา ${nFail} · ต่ำกว่าเกณฑ์ CLO ${nClo}${nOver ? ` · ขาดส่ง ${nOver}` : ""}`
+                  : (nRisk
+                      ? `ไม่ผ่านรายวิชา ${nFail} · ต่ำกว่าเกณฑ์ CLO ${nClo}${nZero ? ` · เสี่ยงถ้าไม่ส่ง ${nZero}` : ""}`
                       : "ไม่มีใครต่ำกว่าเกณฑ์") + (nInc ? ` · รอคะแนน ${nInc}` : "")
               }
-              tone={enrolledCount === 0 ? "nil" : nFail ? "bad" : nClo + nOver ? "warn" : "ok"}
+              tone={enrolledCount === 0 ? "nil" : nFail ? "bad" : nClo + nZero ? "warn" : "ok"}
             />
           </div>
 

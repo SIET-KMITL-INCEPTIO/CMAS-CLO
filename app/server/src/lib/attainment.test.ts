@@ -32,8 +32,8 @@ function course(scores: CourseData["scores"], extra: Partial<CourseData> = {}): 
     clos: [{ id: "c1", number: 1, description: "", classTarget: null }],
     objectives: [{ id: "o1", cloId: "c1", number: 1, weight: 100 }],
     activities: [
-      { id: "a1", name: "A1", weight: 30, maxScore: 10, closedAt: null },
-      { id: "a2", name: "A2", weight: 70, maxScore: 50, closedAt: null },
+      { id: "a1", name: "A1", weight: 30, maxScore: 10 },
+      { id: "a2", name: "A2", weight: 70, maxScore: 50 },
     ],
     cells: [
       { activityId: "a1", objectiveId: "o1", weight: 100 },
@@ -85,11 +85,63 @@ describe("CR-03 — weighted by Activity.weight (OI-10)", () => {
     expect(r.complete).toBe(false)
     expect(r.coursePassed).toBeNull() // FR-62: not "ไม่ผ่าน" until complete
   })
+})
 
-  it("lists a closed activity with no row as overdue", () => {
-    const d = course([{ studentId: "s1", activityId: "a1", score: 5, status: "SCORED" }])
-    d.activities[1]!.closedAt = new Date()
-    expect(analyse(d).results[0]!.overdue).toEqual(["a2"])
+/** A1 (weight 30, full 10) and A2 (weight 70, full 50) · course pass 50 · CLO pass 60. */
+describe("CR-05.2 — passNow counts a blank as 0", () => {
+  const a1 = (score: number) =>
+    ({ studentId: "s1", activityId: "a1", score, status: "SCORED" }) as const
+  const a2 = (score: number) =>
+    ({ studentId: "s1", activityId: "a2", score, status: "SCORED" }) as const
+  const first = (d: CourseData) => analyse(d).results[0]!
+
+  it("passes on the scores it has, but would fail if the rest stay blank", () => {
+    const r = first(course([a1(9)])) // now 90% · blank as 0 = 0.9×30 = 27%
+    expect(r).toMatchObject({ totalScore: 90, coursePassed: null, passNow: false, missing: 1 })
+    expect(r.atRiskIfZero).toEqual({ failCourse: true, failingCloIds: ["c1"] })
+    // The real numbers are untouched (CR-03.1).
+    expect(r.clos.get("c1")).toMatchObject({ score: 90, status: "PASS", provisional: true })
+  })
+
+  it("is already 'passed' when the marks in hand are enough", () => {
+    const r = first(course([a2(45)])) // blank as 0 = 0.9×70 = 63%
+    expect(r).toMatchObject({ coursePassed: null, passNow: true, atRiskIfZero: null })
+  })
+
+  it("passes the course now yet warns about the CLO it would drop under", () => {
+    const r = first(course([a2(40)])) // 56%: course ≥ 50, CLO < 60
+    expect(r.passNow).toBe(true)
+    expect(r.atRiskIfZero).toEqual({ failCourse: false, failingCloIds: ["c1"] })
+  })
+
+  it("a student with no score at all is 'not passed yet', with the real total still empty", () => {
+    const r = first(course([]))
+    expect(r).toMatchObject({ totalScore: null, coursePassed: null, passNow: false, missing: 2 })
+    expect(r.atRiskIfZero).not.toBeNull()
+  })
+
+  it("a complete student's passNow is the real verdict", () => {
+    const r = first(course([a1(10), a2(50)]))
+    expect(r).toMatchObject({ coursePassed: true, passNow: true, atRiskIfZero: null })
+  })
+
+  it("an excused activity is not a blank", () => {
+    const r = first(
+      course([{ studentId: "s1", activityId: "a1", score: null, status: "EXCUSED" }, a2(30)]),
+    )
+    expect(r).toMatchObject({ coursePassed: true, passNow: true, missing: 0, atRiskIfZero: null })
+  })
+
+  it("someone already below a CLO is not also listed as 'would fail'", () => {
+    const r = first(course([a1(2)])) // 20% now
+    expect(r.clos.get("c1")!.status).toBe("AT_RISK")
+    expect(r.atRiskIfZero).toBeNull()
+  })
+
+  it("says nothing while the course is not set up (FR-84)", () => {
+    const d = course([a1(9)])
+    d.activities[1]!.weight = 60 // 90% in total
+    expect(first(d)).toMatchObject({ passNow: null, atRiskIfZero: null })
   })
 })
 
