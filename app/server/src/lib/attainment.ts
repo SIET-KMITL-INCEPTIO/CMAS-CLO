@@ -7,88 +7,22 @@
  * CR-08: CLO attainment and pass/fail are criterion-referenced, always. The
  * cohort statistics of norm-referenced grading never reach them.
  */
+import type {
+  CloRaw,
+  CloStatus,
+  CourseData,
+  CellIn,
+  ObjectiveIn,
+  StudentResult,
+} from "./attainment.types.js"
 import { near } from "./weights.js"
 
-export type CourseIn = {
-  cloPassMark: number
-  classTarget: number
-  passCriteria: number
-  gradeScale: "LETTER" | "PASS_FAIL"
-  gradeMethod: "CRITERION_REFERENCED" | "NORM_REFERENCED"
-}
-export type CloIn = { id: string; number: number; description: string; classTarget: number | null }
-export type ObjectiveIn = { id: string; cloId: string; number: number; weight: number | null }
-export type ActivityIn = {
-  id: string
-  name: string
-  weight: number
-  maxScore: number
-  closedAt: Date | null
-}
-export type CellIn = { activityId: string; objectiveId: string; weight: number }
-export type StudentIn = {
-  id: string
-  studentCode: string
-  name: string
-  status: "ENROLLED" | "WITHDRAWN"
-}
-export type ScoreIn = {
-  studentId: string
-  activityId: string
-  score: number | null
-  status: "SCORED" | "EXCUSED"
-}
+export type * from "./attainment.types.js"
 
-export type CourseData = {
-  course: CourseIn
-  clos: CloIn[]
-  objectives: ObjectiveIn[]
-  activities: ActivityIn[]
-  cells: CellIn[]
-  students: StudentIn[]
-  scores: ScoreIn[]
-}
-
-/** CR-03.1: three states, never two. */
-export type CloStatus = "PASS" | "AT_RISK" | "NOT_EVALUATED"
 /** CR-05.1: how far from the pass mark still counts as "ใกล้ผ่าน". */
 export const NEAR_GAP = 10
 /** Norm-referenced grading on fewer students than this warns (CR-10), it does not block. */
 export const MIN_SAMPLE_SIZE = 30
-
-/**
- * SRS CR-03.2 (M5): the points behind a CLO's percent. An activity that measures
- * the CLO with share p% (Σ of its cells on the CLO's objectives) puts score × p/100
- * of its points into it, out of maxScore × p/100.
- */
-export type CloRaw = {
-  earned: number
-  /** Full marks of the activities that have a score for this student. */
-  maxScored: number
-  /** Full marks of every counted activity on the CLO, scored or not (excused ones leave). */
-  maxAll: number
-  /** Counted activities on the CLO with no row for this student yet. */
-  missing: number
-  /** Counted, not-excused activities on the CLO. 0 = nothing measures it for this student. */
-  linked: number
-}
-
-export type StudentResult = {
-  student: StudentIn
-  objectives: Map<string, number | null>
-  clos: Map<string, { score: number | null; status: CloStatus; provisional: boolean }>
-  /** CR-03.2 — raw points per CLO. */
-  raw: Map<string, CloRaw>
-  /** CR-05, renormalised over the activities that count for this student (EXCUSED leaves both sides). */
-  totalScore: number | null
-  /** The course weight (%) totalScore rests on: scored, counted activities (EXCUSED leaves). */
-  assessedWeight: number
-  /** Every activity with weight > 0 has a row (a score or EXCUSED) for this student (CR-05). */
-  complete: boolean
-  coursePassed: boolean | null
-  /** Closed activities (weight > 0) with no row: "ขาดส่ง" (CR-05.1). */
-  overdue: string[]
-}
 
 type Cell = { ratio: number } | { excused: true }
 
@@ -121,40 +55,51 @@ export function analyse(d: CourseData) {
         : { ratio: s.score / a.maxScore },
     )
   }
+  const blocked = blockers(d)
 
   const results: StudentResult[] = d.students.map((student) => {
     const cell = (activityId: string) => scoreOf.get(`${student.id}|${activityId}`)
 
-    // CR-03 layer 1 — objective score, weighted by Activity.weight × Criteria.weight.
-    const objectives = new Map<string, number | null>()
-    for (const o of d.objectives) {
-      let num = 0
-      let den = 0
-      for (const c of cellsByObjective.get(o.id) ?? []) {
-        const a = activity.get(c.activityId)
-        const v = cell(c.activityId)
-        if (!a || a.weight <= 0 || !v || "excused" in v) continue
-        num += v.ratio * a.weight * c.weight
-        den += a.weight * c.weight
+    // CR-03. blankIsZero is CR-05.2's what-if only; the real numbers leave a blank out (CR-03.1).
+    const scoreClos = (blankIsZero: boolean) => {
+      // Layer 1 — objective score, weighted by Activity.weight × Criteria.weight.
+      const objectives = new Map<string, number | null>()
+      for (const o of d.objectives) {
+        let num = 0
+        let den = 0
+        for (const c of cellsByObjective.get(o.id) ?? []) {
+          const a = activity.get(c.activityId)
+          const v = cell(c.activityId)
+          if (!a || a.weight <= 0 || (v ? "excused" in v : !blankIsZero)) continue
+          if (v && "ratio" in v) num += v.ratio * a.weight * c.weight
+          den += a.weight * c.weight
+        }
+        objectives.set(o.id, den > 0 ? (num / den) * 100 : null)
       }
-      objectives.set(o.id, den > 0 ? (num / den) * 100 : null)
+
+      // Layer 2 — CLO score over the objectives that have one.
+      const scores = new Map<string, number | null>()
+      for (const c of d.clos) {
+        let num = 0
+        let den = 0
+        for (const o of objectivesByClo.get(c.id) ?? []) {
+          const v = objectives.get(o.id)
+          if (v === null || v === undefined) continue
+          num += v * (o.weight ?? 0)
+          den += o.weight ?? 0
+        }
+        scores.set(c.id, den > 0 ? num / den : null)
+      }
+      return { objectives, scores }
     }
 
-    // CR-03 layer 2 — CLO score over the objectives that have one.
+    const { objectives, scores } = scoreClos(false)
     const clos = new Map<
       string,
       { score: number | null; status: CloStatus; provisional: boolean }
     >()
     for (const c of d.clos) {
-      let num = 0
-      let den = 0
-      for (const o of objectivesByClo.get(c.id) ?? []) {
-        const v = objectives.get(o.id)
-        if (v === null || v === undefined) continue
-        num += v * (o.weight ?? 0)
-        den += o.weight ?? 0
-      }
-      const score = den > 0 ? num / den : null
+      const score = scores.get(c.id) ?? null
       const status: CloStatus =
         score === null ? "NOT_EVALUATED" : score >= d.course.cloPassMark ? "PASS" : "AT_RISK"
       const provisional =
@@ -185,32 +130,47 @@ export function analyse(d: CourseData) {
     // CR-05 — total over the activities that count for this student.
     let num = 0
     let den = 0
-    let complete = true
-    const overdue: string[] = []
+    let missing = 0
+    let missingWeight = 0
     for (const a of counted) {
       const v = cell(a.id)
       if (!v) {
-        complete = false
-        if (a.closedAt) overdue.push(a.id)
+        missing++
+        missingWeight += a.weight
         continue
       }
       if ("excused" in v) continue
       num += v.ratio * a.weight
       den += a.weight
     }
+    const complete = missing === 0
     // Nothing scored (or everything excused) is no total at all, not a 0.
     const totalScore = den > 0 ? (num / den) * 100 : null
     const coursePassed =
       complete && totalScore !== null ? totalScore >= d.course.passCriteria : null
 
+    // CR-05.2 — the same totals with every blank counted as 0. Nothing blank = nothing to project.
+    let passNow = coursePassed
+    let atRiskIfZero: StudentResult["atRiskIfZero"] = null
+    if (!complete && blocked.length === 0) {
+      const failCourse = (num / (den + missingWeight)) * 100 < d.course.passCriteria
+      passNow = !failCourse
+      const failingCloIds = [...scoreClos(true).scores]
+        .filter(([, v]) => v !== null && v < d.course.cloPassMark)
+        .map(([id]) => id)
+      const belowNow = [...clos.values()].some((c) => c.status === "AT_RISK")
+      if (!belowNow && (failCourse || failingCloIds.length > 0))
+        atRiskIfZero = { failCourse, failingCloIds }
+    }
+
     // assessedWeight (den): index-q "ประเมินแล้ว N%" beside a total that is not final yet.
-    const r = { student, objectives, clos, raw, totalScore, complete, coursePassed, overdue }
-    return { ...r, assessedWeight: den }
+    const r = { student, objectives, clos, raw, totalScore, complete, coursePassed }
+    return { ...r, missing, passNow, atRiskIfZero, assessedWeight: den }
   })
 
   const enrolled = results.filter((r) => r.student.status === "ENROLLED") // R2: withdrawn leave every denominator
 
-  return { results, enrolled, blockers: blockers(d), counted }
+  return { results, enrolled, blockers: blocked, counted }
 }
 
 /** `activityId|cloId` → the % of the activity that measures the CLO (Σ of its cells on the CLO's objectives). */

@@ -28,7 +28,7 @@ export type Attainment = {
 }
 
 /** GET /courses/:courseId/dashboard/at-risk — most serious first (CR-05.1). */
-export type AtRiskLevel = "COURSE_FAIL" | "CLO_BELOW" | "OVERDUE"
+export type AtRiskLevel = "COURSE_FAIL" | "CLO_BELOW" | "AT_RISK_IF_ZERO" | "INCOMPLETE"
 export type AtRiskRow = {
   studentId: string
   studentCode: string
@@ -43,7 +43,11 @@ export type AtRiskRow = {
     provisional: boolean
     hasPlan: boolean
   }[]
-  overdue: { activityId: string; name: string }[]
+  /** Blank cells of the activities that count, out of how many count. */
+  missing: number
+  countedActivities: number
+  /** CR-05.1: what happens if the blanks stay at 0; null unless the student is at risk only that way. */
+  ifZero: { failCourse: boolean; failingClos: number[] } | null
   totalScore: number | null
   coursePassed: boolean | null
 }
@@ -74,7 +78,7 @@ export type StudentResult = {
     maxScore: number
     score: number | null
     percent: number | null
-    status: "SCORED" | "EXCUSED" | "OVERDUE" | "MISSING"
+    status: "SCORED" | "EXCUSED" | "MISSING"
   }[]
   totalScore: number | null
   coursePassed: boolean | null

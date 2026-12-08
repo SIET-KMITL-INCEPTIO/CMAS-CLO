@@ -114,12 +114,21 @@ describe.skipIf(!RUN_DB_TESTS)("grading and dashboard against the database", () 
     })
   })
 
-  it("lists only students who need action, course failures first (CR-03.1, CR-05.1)", async () => {
+  it("lists who needs following up, course failures first (CR-03.1, CR-05.1, CR-05.2)", async () => {
     const res = await req("teacherA", "GET", `/courses/${courseId}/dashboard/at-risk`)
     const rows = res.json().data
-    expect(rows.map((r: { studentId: string }) => r.studentId)).toEqual([stu.s2])
+    expect(rows.map((r: { studentId: string }) => r.studentId)).toEqual([stu.s2, stu.s4, stu.s3])
     expect(rows[0]).toMatchObject({ level: "COURSE_FAIL", totalScore: 37, coursePassed: false })
     expect(rows[0].failedClos[0]).toMatchObject({ score: 37, gap: 23, near: false, hasPlan: false })
+    // s4 (2 blanks) then s3 (1 blank) would fail with their blanks at 0: a warning, not a result
+    for (const row of rows.slice(1)) {
+      expect(row).toMatchObject({
+        level: "AT_RISK_IF_ZERO",
+        coursePassed: null,
+        ifZero: { failCourse: true, failingClos: [1] },
+      })
+    }
+    expect(rows.map((r: { missing: number }) => r.missing)).toEqual([0, 2, 1])
     expect(res.json().meta).toEqual({ atRiskCount: 1, notEvaluatedCount: 1, evaluatedCount: 3 })
   })
 

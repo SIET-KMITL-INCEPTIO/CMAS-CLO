@@ -30,7 +30,6 @@ const ACTIVITY = {
   name: true,
   weight: true,
   maxScore: true,
-  closedAt: true,
   passMark: true,
 } as const
 const ACTIVITY_ORDER = { order: "asc" } as const

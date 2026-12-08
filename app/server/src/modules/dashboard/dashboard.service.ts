@@ -15,8 +15,9 @@ import type {
   CourseSnapshot,
 } from "../../repositories/course-data.repository.js"
 
-/** CR-05.1 order: course fail → below a CLO or overdue → nothing to act on. */
-type Level = "COURSE_FAIL" | "CLO_BELOW" | "OVERDUE"
+/** CR-05.1: the follow-up list's levels, most serious first. */
+const LEVELS = ["COURSE_FAIL", "CLO_BELOW", "AT_RISK_IF_ZERO", "INCOMPLETE"] as const
+type Level = (typeof LEVELS)[number]
 
 export class DashboardService {
   constructor(private readonly data: CourseDataRepository) {}
@@ -90,7 +91,7 @@ export class DashboardService {
     }
   }
 
-  private atRiskRow(snap: CourseSnapshot, r: StudentResult) {
+  private atRiskRow(snap: CourseSnapshot, r: StudentResult, counted: number) {
     const planned = new Set(
       snap.plans.filter((p) => p.studentId === r.student.id).map((p) => p.cloId),
     )
@@ -114,9 +115,17 @@ export class DashboardService {
       ? "COURSE_FAIL"
       : failedClos.length
         ? "CLO_BELOW"
-        : r.overdue.length
-          ? "OVERDUE"
-          : null
+        : r.atRiskIfZero
+          ? "AT_RISK_IF_ZERO"
+          : !r.complete
+            ? "INCOMPLETE"
+            : null
+    const ifZero = r.atRiskIfZero && {
+      failCourse: r.atRiskIfZero.failCourse,
+      failingClos: snap.data.clos
+        .filter((c) => r.atRiskIfZero!.failingCloIds.includes(c.id))
+        .map((c) => c.number),
+    }
     return {
       level,
       row: {
@@ -125,13 +134,14 @@ export class DashboardService {
         name: r.student.name,
         level,
         failedClos,
-        overdue: r.overdue.map((id) => ({
-          activityId: id,
-          name: snap.data.activities.find((x) => x.id === id)!.name,
-        })),
+        // Blank cells of the activities that count, out of how many count.
+        missing: r.missing,
+        countedActivities: counted,
+        ifZero,
         totalScore: r2(r.totalScore),
         coursePassed: r.coursePassed,
       },
+      missing: r.missing,
       // The biggest distance from any pass mark sorts first within a level.
       worstGap: Math.max(
         courseFail ? snap.course.passCriteria - (r.totalScore ?? 0) : 0,
@@ -147,11 +157,15 @@ export class DashboardService {
   }
 
   private atRiskOf(snap: CourseSnapshot, a: ReturnType<typeof analyse>) {
-    const order: Record<Level, number> = { COURSE_FAIL: 0, CLO_BELOW: 1, OVERDUE: 1 }
     const rows = a.enrolled
-      .map((r) => this.atRiskRow(snap, r))
+      .map((r) => this.atRiskRow(snap, r, a.counted.length))
       .filter((x) => x.level !== null)
-      .sort((x, y) => order[x.level!] - order[y.level!] || y.worstGap - x.worstGap)
+      .sort(
+        (x, y) =>
+          LEVELS.indexOf(x.level!) - LEVELS.indexOf(y.level!) ||
+          y.worstGap - x.worstGap ||
+          y.missing - x.missing,
+      )
       .map((x) => x.row)
     const notEvaluated = a.enrolled.filter((r) =>
       [...r.clos.values()].every((c) => c.status === "NOT_EVALUATED"),
@@ -159,7 +173,9 @@ export class DashboardService {
     return {
       data: rows,
       meta: {
-        atRiskCount: rows.length,
+        // CR-05.2: real scores only. A blank counted as 0 is a warning, not "at risk".
+        atRiskCount: rows.filter((r) => r.level === "COURSE_FAIL" || r.level === "CLO_BELOW")
+          .length,
         notEvaluatedCount: notEvaluated,
         evaluatedCount: a.enrolled.length - notEvaluated,
       },
@@ -228,6 +244,8 @@ export class DashboardService {
       // The score table's "รวม (%)" (#33): whether the total is final, and how much it rests on.
       complete: r.complete,
       coursePassed: r.coursePassed,
+      passNow: r.passNow,
+      atRiskIfZero: r.atRiskIfZero !== null,
       assessedWeight: r2(r.assessedWeight)!,
     }))
   }
@@ -273,13 +291,7 @@ export class DashboardService {
       }),
       activities: data.activities.map((x) => {
         const s = scoreOf.get(x.id)
-        const status = s
-          ? s.status === "EXCUSED"
-            ? "EXCUSED"
-            : "SCORED"
-          : r.overdue.includes(x.id)
-            ? "OVERDUE"
-            : "MISSING"
+        const status = s ? (s.status === "EXCUSED" ? "EXCUSED" : "SCORED") : "MISSING"
         return {
           activityId: x.id,
           name: x.name,
@@ -292,6 +304,8 @@ export class DashboardService {
       }),
       totalScore: r2(r.totalScore),
       coursePassed: r.coursePassed,
+      passNow: r.passNow,
+      atRiskIfZero: r.atRiskIfZero !== null,
       passFailResult:
         course.gradeScale === "PASS_FAIL" && r.coursePassed !== null
           ? r.coursePassed

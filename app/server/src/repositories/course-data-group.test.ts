@@ -30,9 +30,9 @@ const rows = (): ManyCourseRows => ({
     { id: "o2", cloId: "c2", number: 1, weight: 100 },
   ],
   activities: [
-    { id: "a1", courseId: "k1", name: "A1", weight: 60, maxScore: 10, closedAt: null },
-    { id: "a9", courseId: "k2", name: "A9", weight: 100, maxScore: 10, closedAt: null },
-    { id: "a2", courseId: "k1", name: "A2", weight: 40, maxScore: 10, closedAt: null },
+    { id: "a1", courseId: "k1", name: "A1", weight: 60, maxScore: 10 },
+    { id: "a9", courseId: "k2", name: "A9", weight: 100, maxScore: 10 },
+    { id: "a2", courseId: "k1", name: "A2", weight: 40, maxScore: 10 },
   ] as ManyCourseRows["activities"],
   cells: [
     { activityId: "a1", objectiveId: "o1", weight: 100 },

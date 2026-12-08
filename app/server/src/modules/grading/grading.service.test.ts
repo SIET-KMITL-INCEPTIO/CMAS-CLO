@@ -49,8 +49,8 @@ function snapshot(
       clos: [{ id: "c1", number: 1, description: "", classTarget: null }],
       objectives: [{ id: "o1", cloId: "c1", number: 1, weight: 100 }],
       activities: [
-        { id: "a1", name: "Q1", weight: 50, maxScore: 10, closedAt: null, passMark: null },
-        { id: "a2", name: "Q2", weight: 50, maxScore: 10, closedAt: null, passMark: null },
+        { id: "a1", name: "Q1", weight: 50, maxScore: 10, passMark: null },
+        { id: "a2", name: "Q2", weight: 50, maxScore: 10, passMark: null },
       ],
       cells: [
         { activityId: "a1", objectiveId: "o1", weight: 100 },
