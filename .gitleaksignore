@@ -1,0 +1,6 @@
+# One fingerprint per finding that was checked by hand and is not a secret.
+# Never add one to silence a real secret: rotate it first.
+
+# Reference list entry for the "phc-winner-argon2" repository (a public GitHub URL): the
+# words "Password Hashing Competition" next to it trip generic-api-key. Checked 2026-12-04.
+46dd7a79de0944f19b5294853bf3534cfcb1383a:scripts/tech-stack-docx.mjs:generic-api-key:317

@@ -998,7 +998,7 @@ Integration tests (Fastify `inject()`) และ E2E (Playwright) ยังไ�
 
 ## 12. CI/CD & Deployment
 
-> **สถานะปัจจุบัน: ยังไม่ตั้งค่า GitHub Actions จริง** — ตารางด้านล่างคือ deploy target ที่ตั้งใจไว้และ verify แล้วว่า build ผ่านจริง (`npm run build` ที่ root รัน client + server สำเร็จ)
+> CI อยู่ใน `.github/workflows/ci.yml` · CD ของ server อยู่ใน `deploy.yml` · ขั้นตอนตั้งค่าและ rollback: [[deploy]] (ยังไม่เคย deploy จริง และยังไม่เลือกแพลตฟอร์มของ server)
 
 ### 12.1 Deploy Targets
 
@@ -1008,7 +1008,7 @@ Integration tests (Fastify `inject()`) และ E2E (Playwright) ยังไ�
 | `app/server` | Railway / Fly.io | `app/server` |
 | Database | Supabase (Postgres) | — |
 
-ตั้ง "root directory" ของแต่ละ deploy target ไปที่โฟลเดอร์ `app/*` ที่เกี่ยวข้อง — ทำให้แต่ละ platform install เฉพาะ dependency ของ workspace นั้น ไม่ต้อง build ทั้ง monorepo และ client/server ship แยกรอบกันได้
+Vercel ตั้ง Root Directory เป็น `app/client` · ส่วน image ของ server ต้อง build จาก **root ของ repo** (`docker build -f app/server/Dockerfile.prod .`) เพราะใช้ `package-lock.json` และ `database/` ร่วมกัน
 
 ### 12.2 Pre-Deploy Checklist (ทำทุกครั้งก่อน merge to main)
 

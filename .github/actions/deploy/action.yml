@@ -1,0 +1,74 @@
+name: Deploy the server image to one environment
+description: Verify provenance, apply migrations, deploy, smoke test. One place for staging and production.
+
+inputs:
+  image:
+    description: Server image by digest (ghcr.io/owner/name@sha256:…)
+    required: true
+  platform:
+    description: vars.DEPLOY_PLATFORM
+    required: true
+  database-url:
+    description: Environment secret DATABASE_URL
+    required: true
+  direct-url:
+    description: Environment secret DIRECT_URL
+    required: true
+  migrate:
+    description: '"false" on a rollback: the old image runs against the newer schema'
+    required: true
+  api-url:
+    description: Environment variable API_URL (server origin)
+    required: true
+  client-url:
+    description: Environment variable CLIENT_URL (client origin)
+    required: false
+  github-token:
+    description: Token used to verify the attestation
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # First, so nothing touches the database when there is nowhere to deploy to.
+    # When the platform is chosen, add its name here and its command in "Deploy" below.
+    - name: Check the platform is supported
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        echo "::error::DEPLOY_PLATFORM='$PLATFORM' has no deploy step yet. See docs/markdown/dev/architecture/deploy.md §3."
+        exit 1
+
+    - name: Verify the image was built by this repository
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+      run: gh attestation verify "oci://$IMAGE" --repo "$REPO"
+
+    # Migrations must be expand-contract (add first, remove in a later release), so the
+    # version still running keeps working and a rollback needs no schema change.
+    - name: Apply migrations
+      if: inputs.migrate == 'true'
+      shell: bash
+      env:
+        DATABASE_URL: ${{ inputs.database-url }}
+        DIRECT_URL: ${{ inputs.direct-url }}
+      run: npm run db:migrate:deploy
+
+    - name: Deploy
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        echo "::error::No deploy command for $IMAGE yet."
+        exit 1
+
+    - name: Smoke test
+      shell: bash
+      env:
+        API_URL: ${{ inputs.api-url }}
+        CLIENT_URL: ${{ inputs.client-url }}
+      run: node scripts/smoke.mjs "$API_URL" "$CLIENT_URL"

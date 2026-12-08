@@ -6,10 +6,9 @@ name: Nightly
 # comments on) one "Nightly CI failed" issue.
 # Plan: docs/markdown/dev/planning/ci-cd-plan.md §5.7
 #
-# Every job checks out develop, not the default branch: a schedule runs on
-# main, which only moves at a release, so the night kept re-scanning code from
-# the last release (244 commits behind on 2026-11-26) and reporting failures
-# that develop had already fixed, or missing new ones.
+# Every job checks out develop by name. The default branch became develop on
+# 2026-12-04; before that the schedule ran main's copy of this file and kept
+# scanning the last release. The explicit ref keeps it right either way.
 
 on:
   schedule:
