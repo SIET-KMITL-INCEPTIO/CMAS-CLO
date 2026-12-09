@@ -34,13 +34,16 @@ export default defineConfig({
       // 2026-11-22 (refactor-plan.md P0): characterization tests for the services took the
       // unit run from 45.3 / 86.8 / 33.7 to 69.5 / 91.1 / 54.2 (lines / branches / functions).
       // 2026-11-22 (P5): after P3 the unit run is 70.3 / 91.05 / 54.7; raised to the floor of that.
+      // 2026-12-08 (vitest 5): v8 coverage counts branches and functions from the AST now, so the same
+      // code and tests read lower. On develop: lines 70.9, functions 55.0, branches 91.5, src/lib branches 89.4; new: 69.5, 60.8, 74.1, 82.0. Floors below are that reading, rounded down;
+      // the test count is unchanged (595). Ratchet from here.
       thresholds: {
-        lines: 70,
-        statements: 70,
+        lines: 69,
+        statements: 69,
         functions: 54,
-        branches: 91,
+        branches: 74,
         // jwt, env, response, errors; attainment and weights join when they land.
-        "src/lib/**": { lines: 70, statements: 70, functions: 56, branches: 87 },
+        "src/lib/**": { lines: 70, statements: 70, functions: 56, branches: 82 },
       },
     },
   },
