@@ -32,7 +32,10 @@ export default defineConfig({
       // 2026-11-22 (refactor-plan.md P2): tests for the pieces split out of the five large pages took the
       // run from 10 / 71 / 26 to 22.8 / 81.3 / 40.5 (lines / branches / functions).
       // 2026-11-22 (P5): with the P4 parity test, 22.8 / 81.4 / 40.7; raised to the floor of that.
-      thresholds: { lines: 22, statements: 22, functions: 40, branches: 81 },
+      // 2026-12-08 (vitest 5): v8 coverage counts branches and functions from the AST now, so the same
+      // code and tests read lower. On develop: lines 34.0, functions 55.2, branches 84.5; new: 31.3, 26.2, 32.9. Floors below are that reading, rounded down;
+      // the test count is unchanged (281). Ratchet from here.
+      thresholds: { lines: 22, statements: 22, functions: 26, branches: 32 },
     },
   },
 })

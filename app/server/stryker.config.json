@@ -8,5 +8,6 @@
   "reporters": ["clear-text", "progress", "html"],
   "htmlReporter": { "fileName": "reports/mutation/index.html" },
   "tempDirName": ".stryker-tmp",
+  "inPlace": true,
   "thresholds": { "high": 90, "low": 75, "break": 76 }
 }
