@@ -11,6 +11,7 @@
  */
 import * as XLSX from "xlsx"
 import { BadRequestError } from "./errors.js"
+import { thaiDateTime } from "./thai-time.js"
 import { inspectXlsxContainer, type ContainerProblem } from "./xlsx-container.js"
 
 export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -100,6 +101,25 @@ export const safeText = (v: string) => (/^[=+\-@]/.test(v) ? `'${v}` : v)
 type Cell = string | number | null
 const sanitize = (row: Cell[]) => row.map((c) => (typeof c === "string" ? safeText(c) : c))
 
+/** Characters that take room: Thai vowels and tone marks sit above or below their consonant. */
+const textWidth = (v: Cell) => String(v ?? "").replace(/\p{Mn}/gu, "").length
+
+/**
+ * Wide enough for the longest text in each column. The "[id]" of an activity header is
+ * for the import, not the reader, so it does not widen a score column.
+ */
+function columnWidths(info: [string, string][], head: string[], rows: Cell[][]) {
+  return head.map((h, i) => {
+    const longest = rows.reduce(
+      (w, row) => Math.max(w, textWidth(row[i] ?? null)),
+      textWidth(h.replace(/ \[[^\]]*\]$/, "")),
+    )
+    // Column A also holds the header block's labels, with a value right beside each.
+    const labels = i === 0 ? Math.max(0, ...info.map(([k]) => textWidth(k))) : 0
+    return { wch: Math.min(80, Math.max(12, longest + 2, labels + 2)) }
+  })
+}
+
 /**
  * A workbook in the faculty's layout: a header block (title + label/value
  * lines), a blank row, then the table. Codes are written as text cells.
@@ -124,7 +144,7 @@ export function buildWorkbook(
       ...s.rows.map(sanitize),
     ]
     const ws = XLSX.utils.aoa_to_sheet(aoa)
-    ws["!cols"] = s.head.map((_, i) => ({ wch: i === 1 ? 28 : 16 }))
+    ws["!cols"] = columnWidths(s.info, s.head, s.rows)
     // Column A is codes: text, so a leading zero survives a round trip.
     const first = aoa.length - s.rows.length
     s.rows.forEach((_, i) => {
@@ -145,4 +165,4 @@ export function buildWorkbook(
 export const activityHeader = (a: { id: string; name: string; maxScore: number }) =>
   `${a.name} (เต็ม ${a.maxScore}) [${a.id}]`
 
-export const fileStamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")
+export const fileStamp = () => thaiDateTime().replace(/\D/g, "")
