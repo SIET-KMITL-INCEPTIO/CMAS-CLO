@@ -10,24 +10,10 @@ import { Chip, Pill } from "../../components/ui/Badges.tsx"
 import { ROLE_TH } from "../../types/user.types.ts"
 import { useAuthEvents, useUser } from "./useUsers.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { formatDateTime } from "../../lib/dateTime.ts"
+import { ACTION_TH, detailText } from "./authEventText.ts"
 
-const ACTION_TH: Record<string, string> = {
-  CREATE: "สร้างบัญชี",
-  EDIT: "แก้ไขข้อมูล",
-  ROLE_SET: "เปลี่ยนบทบาท",
-  SUSPEND: "ระงับการใช้งาน",
-  ACTIVATE: "เปิดใช้งาน / อนุมัติ",
-  PW_RESET: "รีเซ็ตรหัสผ่าน",
-  PW_CHANGE: "เปลี่ยนรหัสผ่าน",
-  DENY: "ถูกปฏิเสธสิทธิ์",
-  REGISTER: "สมัครใช้งาน",
-  VERIFY: "ยืนยันอีเมล",
-  LOGIN: "เข้าสู่ระบบ",
-  LOGIN_GOOGLE: "เข้าสู่ระบบด้วย Google",
-  LOGOUT: "ออกจากระบบ",
-}
 const PER_PAGE = 20
-const when = (iso: string) => iso.slice(0, 16).replace("T", " ")
 
 function History({ userId }: { userId: string }) {
   const [page, setPage] = useState(1)
@@ -39,18 +25,21 @@ function History({ userId }: { userId: string }) {
   return (
     <>
       <ul className="divide-y divide-edge">
-        {q.data.events.map((e) => (
-          <li key={e.id} className="py-2.5 text-[14px]">
-            <div className={e.action === "DENY" ? "text-bad" : "text-ink"}>
-              {ACTION_TH[e.action] ?? e.action}
-              {e.detail && <span className="text-dim"> · {e.detail}</span>}
-            </div>
-            <div className="text-[12.5px] text-dim">
-              <span className="tnum">{when(e.at)}</span>
-              {e.actorId !== userId && ` · โดย ${e.actorName}`}
-            </div>
-          </li>
-        ))}
+        {q.data.events.map((e) => {
+          const detail = detailText(e.action, e.detail)
+          return (
+            <li key={e.id} className="py-2.5 text-[14px]">
+              <div className={e.action === "DENY" ? "text-bad" : "text-ink"}>
+                {ACTION_TH[e.action] ?? e.action}
+                {detail && <span className="text-dim"> · {detail}</span>}
+              </div>
+              <div className="text-[12.5px] text-dim">
+                <span className="tnum">{formatDateTime(e.at)}</span>
+                {e.actorId !== userId && ` · โดย ${e.actorName}`}
+              </div>
+            </li>
+          )
+        })}
       </ul>
       {pages > 1 && (
         <div className="mt-3 flex items-center justify-between text-[13px] text-dim">
@@ -102,7 +91,9 @@ export function UserDrawer({ userId, onClose }: { userId: string | null; onClose
                 {u.isActive ? "ใช้งานอยู่" : "ระงับการใช้งาน"}
               </Chip>
             )}
-            <span className="tnum text-[13px] text-dim">สร้างเมื่อ {when(u.createdAt)}</span>
+            <span className="tnum text-[13px] text-dim">
+              สร้างเมื่อ {formatDateTime(u.createdAt)}
+            </span>
           </div>
 
           <section>
