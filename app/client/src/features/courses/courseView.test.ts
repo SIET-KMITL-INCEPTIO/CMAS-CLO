@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Course } from "./course.types.ts"
-import { bucketsOf, creditLabel, currentTerm, deletePhrase } from "./courseView.ts"
+import { bucketsOf, courseBadge, creditLabel, currentTerm, deletePhrase } from "./courseView.ts"
 
 const c = (o: Partial<Course>): Course =>
   ({
@@ -43,5 +43,12 @@ describe("courseView", () => {
     expect(currentTerm(new Date(2026, 6, 1))).toEqual({ semester: 1, year: 2569 })
     expect(currentTerm(new Date(2026, 10, 15))).toEqual({ semester: 2, year: 2569 })
     expect(currentTerm(new Date(2027, 1, 1))).toEqual({ semester: 2, year: 2569 })
+  })
+})
+
+describe("courseBadge", () => {
+  it("takes the last three letters or digits, never the dash", () => {
+    expect(courseBadge("TEST-01")).toBe("T01")
+    expect(courseBadge("2001-1005")).toBe("005")
   })
 })
