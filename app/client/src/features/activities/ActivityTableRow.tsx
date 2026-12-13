@@ -1,4 +1,5 @@
 import { Chip, Pill } from "../../components/ui/Badges.tsx"
+import { formatDate } from "../../lib/dateTime.ts"
 import { n2, near100 } from "../clos/useClos.ts"
 import type { Activity, Criteria, CriteriaMeta } from "./activity.types.ts"
 import { methodText, typeText } from "./activityView.ts"
@@ -69,7 +70,7 @@ export function ActivityTableRow({
         {a.criteriaNote && <div className="text-[13px] text-dim">{a.criteriaNote}</div>}
         {a.closedAt && (
           <div className="text-[12.5px] text-dim">
-            ปิดรับคะแนนแล้ว · <span className="tnum">{a.closedAt.slice(0, 10)}</span>
+            ปิดรับคะแนนแล้ว · <span className="tnum">{formatDate(a.closedAt)}</span>
           </div>
         )}
       </td>

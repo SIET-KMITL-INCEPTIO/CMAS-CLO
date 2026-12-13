@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { Chip } from "../../components/ui/Badges.tsx"
 import { n2 } from "../clos/useClos.ts"
 import { ApiError } from "../../lib/apiClient.ts"
+import { formatDate } from "../../lib/dateTime.ts"
 import {
   blanksOf,
   cellText,
@@ -256,7 +257,7 @@ export function ScoreGrid({
                     </div>
                     {a.closedAt && (
                       <div className="mt-0.5">
-                        <Chip tone="nil" title={`ปิดรับคะแนน ${a.closedAt.slice(0, 10)}`}>
+                        <Chip tone="nil" title={`ปิดรับคะแนน ${formatDate(a.closedAt)}`}>
                           ปิดรับแล้ว
                         </Chip>
                       </div>
