@@ -8,6 +8,7 @@ import { useAuthStore } from "../../features/auth/useAuthStore.ts"
 import { byTerm, useCourseList } from "../../features/courses/useCourses.ts"
 import { COURSE_SECTIONS, GROUP_LABEL } from "../../features/courses/sections.ts"
 import type { Course } from "../../features/courses/course.types.ts"
+import { courseBadge } from "../../features/courses/courseView.ts"
 import { useCan } from "../../hooks/useCan.ts"
 import { Icon } from "../Icon.tsx"
 import { useDisplay } from "./display.ts"
@@ -47,7 +48,7 @@ function CourseRow({
         onClick={onToggle}
       >
         <span className="caret">{open ? "▾" : "▸"}</span>
-        <span className="tavatar">{c.code.slice(-3)}</span>
+        <span className="tavatar">{courseBadge(c.code)}</span>
         <span className="min-w-0 flex-1">
           <span className="tname block truncate">{c.name}</span>
           <span className="tmeta">

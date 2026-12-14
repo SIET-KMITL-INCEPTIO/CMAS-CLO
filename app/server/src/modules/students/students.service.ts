@@ -9,6 +9,7 @@ import {
   STUDENT_CODE_HEADER,
 } from "../../lib/excel.js"
 import { savePreview, takePreview } from "../../lib/preview-store.js"
+import { thaiDateTime } from "../../lib/thai-time.js"
 import type { StudentRepository } from "./student.repository.js"
 import type {
   CreateStudentInput,
@@ -96,7 +97,7 @@ export class StudentService {
     const s = await this.single(studentId)
     if (s.status === "WITHDRAWN") throw new BusinessRuleError("นักศึกษาคนนี้ถอนรายวิชาแล้ว")
     if (s.grade) throw new BusinessRuleError("เกรดถูกตรึงแล้ว — ยกเลิกการตรึงเกรดก่อนบันทึกการถอน")
-    const today = new Date(new Date().toISOString().slice(0, 10))
+    const today = new Date(thaiDateTime().slice(0, 10))
     const updated = await this.students.update(studentId, {
       status: "WITHDRAWN",
       withdrawnAt: today,

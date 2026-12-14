@@ -5,7 +5,7 @@ import { TONE } from "../../components/ui/tone.ts"
 import { useCan } from "../../hooks/useCan.ts"
 import type { CourseWithReadiness } from "./course.types.ts"
 import { courseHref, readyChip, staffLine, type CourseActions } from "./courseListParts.tsx"
-import { creditLabel, METHOD_TH, SCALE_TH } from "./courseView.ts"
+import { courseBadge, creditLabel, METHOD_TH, SCALE_TH } from "./courseView.ts"
 
 /** One course as a card: open it, and the actions this account may take on it. */
 export function CourseCard({ c, act }: { c: CourseWithReadiness; act: CourseActions }) {
@@ -25,7 +25,7 @@ export function CourseCard({ c, act }: { c: CourseWithReadiness; act: CourseActi
   return (
     <div className="ccard">
       <button type="button" className="ccard-main" onClick={() => navigate(courseHref(c))}>
-        <span className="tavatar">{c.code.slice(-3)}</span>
+        <span className="tavatar">{courseBadge(c.code)}</span>
         <span className="min-w-0 flex-1">
           <span className="ccard-name">{c.name}</span>
           <span className="ccard-meta">

@@ -3947,7 +3947,7 @@ function viewCourses(){
         icon(ic, '') + '</button>'; };
     return '<div class="ccard"' + (active ? ' data-open="1"' : '') + '>' +
       '<button class="ccard-main" data-act="pick-course" data-id="' + c.id + '">' +
-        '<span class="tavatar">' + c.code.slice(-3) + '</span>' +
+        '<span class="tavatar">' + c.code.replace(/[^\p{L}\p{N}]/gu, '').slice(-3) + '</span>' +
         '<span class="min-w-0 flex-1">' +
           '<span class="ccard-name">' + esc(c.name) + '</span>' +
           '<span class="ccard-meta">' + c.code + ' · Sec ' + c.section + ' · ภาค ' + c.semester + '/' + c.year + '</span>' +
@@ -8311,7 +8311,7 @@ function paintList(){
       '<button class="teamrow" data-act="toggle-team" data-id="' + c.id + '"' +
         (active ? ' aria-current="true"' : '') + '>' +
         '<span class="caret">' + (open ? '▾' : '▸') + '</span>' +
-        '<span class="tavatar">' + c.code.slice(-3) + '</span>' +
+        '<span class="tavatar">' + c.code.replace(/[^\p{L}\p{N}]/gu, '').slice(-3) + '</span>' +
         '<span class="min-w-0 flex-1"><span class="tname block truncate">' + esc(c.name) + '</span>' +
         '<span class="tmeta">Sec ' + c.section + ' · ' + c.semester + '/' + c.year + '</span></span>' +
         '<span class="tdot" style="background:' + dotCol + '" title="' +

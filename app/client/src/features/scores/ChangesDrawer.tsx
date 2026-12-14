@@ -7,6 +7,7 @@ import { useState } from "react"
 import { Drawer } from "../../components/overlay/Sheet.tsx"
 import { useScoreChanges } from "./useScores.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { formatDateTime } from "../../lib/dateTime.ts"
 
 const SOURCE_TH: Record<string, string> = {
   MANUAL: "พิมพ์เอง",
@@ -50,7 +51,7 @@ export function ChangesDrawer({ courseId, onClose }: { courseId: string; onClose
               </div>
               <div className="text-[12.5px] text-dim">
                 {SOURCE_TH[c.source] ?? c.source} · {c.changedBy?.name ?? "—"} ·{" "}
-                <span className="tnum">{c.changedAt.slice(0, 16).replace("T", " ")}</span>
+                <span className="tnum">{formatDateTime(c.changedAt)}</span>
                 {c.note ? ` · ${c.note}` : ""}
               </div>
             </li>

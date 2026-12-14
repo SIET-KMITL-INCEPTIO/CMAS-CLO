@@ -136,7 +136,7 @@ export function ImportExcel({
               ref={input}
               type="file"
               accept=".xlsx"
-              className="block text-[14px]"
+              className="file-btn block text-[14px] text-dim"
               aria-label="เลือกไฟล์ Excel"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />

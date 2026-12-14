@@ -4,10 +4,14 @@
  * switch an account off or on, and open its history.
  *
  * "เพิ่มบัญชี" (UC 1.1) makes an account ahead of its owner's first sign-in.
+ * Anyone else is sent to /courses before the list is asked for: the server
+ * answers 403 either way, this only spares them a page of error toasts.
+ *
  * Not here, on purpose: "รีเซ็ตรหัสผ่าน" — there are no passwords (D-5) — and
  * "ลบบัญชี": an account is switched off, never removed (FR-06, no DELETE /users).
  */
 import { useState } from "react"
+import { Navigate } from "react-router-dom"
 import { toast } from "sonner"
 import { PageHeader, SubTabs } from "../../components/page/PageHeader.tsx"
 import { Chip, Pill } from "../../components/ui/Badges.tsx"
@@ -32,6 +36,11 @@ const IN_GROUP: Record<Group, (u: ListedUser) => boolean> = {
 }
 
 export default function Users() {
+  const isAdmin = useAuthStore((s) => s.me?.role === "ADMIN")
+  return isAdmin ? <ManageUsers /> : <Navigate to="/courses" replace />
+}
+
+function ManageUsers() {
   const me = useAuthStore((s) => s.me)
   const q = useUsers()
   const approve = useApproveUser()

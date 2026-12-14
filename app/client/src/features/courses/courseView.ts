@@ -14,6 +14,9 @@ export const termTh = (s: number) => (s === 3 ? "ภาคพิเศษ" : `�
 export const creditLabel = (c: Course) =>
   `${Number(c.credits)} (${Number(c.lectureHours)}-${Number(c.practiceHours)}-${Number(c.selfStudyHours)})`
 
+/** The square beside a course: the last 3 letters or digits of its code, so "TEST-01" is "T01". */
+export const courseBadge = (code: string) => code.replace(/[^\p{L}\p{N}]/gu, "").slice(-3)
+
 /** What the reader types before a course is deleted (J3). */
 export const deletePhrase = (c: Pick<Course, "code" | "section" | "semester" | "year">) =>
   `${c.code}-sec${c.section}-${c.semester}-${c.year}-delete`

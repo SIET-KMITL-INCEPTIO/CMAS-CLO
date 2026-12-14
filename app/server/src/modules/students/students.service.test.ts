@@ -139,15 +139,15 @@ describe("remove", () => {
 })
 
 describe("withdraw / restore", () => {
-  it("withdraw stamps today's date (UTC) and keeps the scores", async () => {
+  it("withdraw stamps today's date in Thailand and keeps the scores", async () => {
     vi.useFakeTimers().setSystemTime(new Date("2026-11-22T20:30:00Z"))
     const { service, repo } = setup()
     const r = await service.withdraw("s1")
     expect(repo.update).toHaveBeenCalledWith("s1", {
       status: "WITHDRAWN",
-      withdrawnAt: new Date("2026-11-22T00:00:00Z"),
+      withdrawnAt: new Date("2026-11-23T00:00:00Z"),
     })
-    expect(r).toEqual({ status: "WITHDRAWN", withdrawnAt: new Date("2026-11-22T00:00:00Z") })
+    expect(r).toEqual({ status: "WITHDRAWN", withdrawnAt: new Date("2026-11-23T00:00:00Z") })
   })
 
   it.each([

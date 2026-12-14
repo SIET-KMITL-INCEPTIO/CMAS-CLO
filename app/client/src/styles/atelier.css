@@ -219,7 +219,9 @@ select[aria-invalid="true"] {
   line-height: 1.45;
 }
 
-.btn {
+/* A file input keeps its own button; it looks like .btn. */
+.btn,
+.file-btn::file-selector-button {
   padding: 6px 13px;
   font-size: 14px;
   border-radius: 9px;
@@ -229,7 +231,8 @@ select[aria-invalid="true"] {
   border: 1px solid var(--edge);
   transition: 0.14s;
 }
-.btn:hover {
+.btn:hover,
+.file-btn::file-selector-button:hover {
   color: var(--ink);
   border-color: var(--edge-strong);
 }
@@ -242,6 +245,10 @@ select[aria-invalid="true"] {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
   color: var(--primary-ink);
+}
+.file-btn::file-selector-button {
+  margin-right: 10px;
+  cursor: pointer;
 }
 .btn-quiet {
   background: transparent;
