@@ -19,6 +19,11 @@ RUN npm ci
 # Copy source
 COPY app/client ./app/client
 
+# Vite writes these into the bundle, and .dockerignore keeps every .env out, so they
+# come in as build args. VITE_API_URL=/ = call the API on the page's own origin.
+ARG VITE_API_URL
+ARG VITE_GOOGLE_CLIENT_ID
+
 # Build the client
 RUN npm run build -w app/client
 
