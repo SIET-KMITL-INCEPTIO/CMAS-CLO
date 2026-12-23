@@ -4,6 +4,8 @@ See also: [[ci-cd-plan]] · [[dev]] · [[security-rule]] · [[git-rule]]
 
 > **สร้าง:** 2026-12-04 · **สถานะ:** โค้ดและ workflow พร้อมแล้ว แต่**ยังไม่เคย deploy จริง** และยังไม่เลือกแพลตฟอร์มของ server ([#74](https://github.com/SIET-KMITL-INCEPTIO/CMAS-CLO/issues/74))
 
+> deploy บน server ของคณะด้วย Docker Compose: ดู [deploy-faculty.md](deploy-faculty.md) · เอกสารนี้คือทาง Vercel + GHCR
+
 ## 1. ภาพรวม
 
 ```
