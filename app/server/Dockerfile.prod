@@ -54,6 +54,10 @@ COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 # Copy built server from builder
 COPY --from=builder /app/app/server/dist ./app/server/dist
 
+# The Excel add-in and the score workbook template, which the server hands out
+# (modules/excel/addin-release.ts).
+COPY app/excel-addin/release ./app/excel-addin/release
+
 # Create a non-root user for security
 RUN addgroup -g 1001 -S nodejs
 RUN adduser -S nodejs -u 1001
