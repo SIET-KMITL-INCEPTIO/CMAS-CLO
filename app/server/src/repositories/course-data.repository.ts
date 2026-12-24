@@ -32,6 +32,7 @@ const ACTIVITY = {
   weight: true,
   maxScore: true,
   passMark: true,
+  passScore: true,
 } as const
 const ACTIVITY_ORDER = { order: "asc" } as const
 const CELL = { activityId: true, objectiveId: true, weight: true } as const
@@ -78,9 +79,10 @@ export class CourseDataRepository {
         }),
       ])
     const data: CourseData = { course, clos, objectives, activities, cells, students, scores }
-    // passMark rides outside `data`: it is reported, never part of a formula.
+    // The pass mark rides outside `data`: it is reported, never part of a formula.
     const passMarks = new Map(activities.map((x) => [x.id, x.passMark]))
-    return { course, data, bands, grades, plans, passMarks }
+    const passScores = new Map(activities.map((x) => [x.id, x.passScore]))
+    return { course, data, bands, grades, plans, passMarks, passScores }
   }
 
   /**

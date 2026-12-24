@@ -223,11 +223,8 @@ describe("objectives", () => {
   })
 })
 
-describe("reorder: known gap", () => {
-  // The check compares length and membership only, so a repeated id passes when the
-  // count happens to match. This test states the intended rule and is expected to fail
-  // today (it.fails); when the check is fixed it starts failing, so remove `.fails`.
-  it.fails("refuses a list that repeats one CLO and leaves another out", async () => {
+describe("reorder: repeated ids", () => {
+  it("refuses a list that repeats one CLO and leaves another out", async () => {
     const { service, repo } = setup()
     await expect(service.reorder("k1", ["c1", "c1"])).rejects.toBeInstanceOf(BusinessRuleError)
     expect(repo.renumber).not.toHaveBeenCalled()
