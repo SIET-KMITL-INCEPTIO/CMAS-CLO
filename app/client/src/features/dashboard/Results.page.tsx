@@ -323,7 +323,12 @@ export default function Results() {
         <SubTabs tabs={TABS} value={view} onChange={(v) => setParams({ view: v })} />
       </div>
       {body()}
-      <StudentDrawer courseId={course.id} studentId={student} onClose={() => setStudent(null)} />
+      <StudentDrawer
+        courseId={course.id}
+        studentId={student}
+        canEdit={can("student.write")}
+        onClose={() => setStudent(null)}
+      />
     </CoursePage>
   )
 }

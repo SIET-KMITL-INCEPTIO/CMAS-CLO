@@ -116,7 +116,12 @@ export default function CourseOverview() {
         </>
       )}
 
-      <StudentDrawer courseId={course.id} studentId={student} onClose={() => setStudent(null)} />
+      <StudentDrawer
+        courseId={course.id}
+        studentId={student}
+        canEdit={can("student.write")}
+        onClose={() => setStudent(null)}
+      />
       {settings && (
         <CourseForm
           course={course}

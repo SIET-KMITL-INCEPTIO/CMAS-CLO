@@ -5,6 +5,7 @@ import type {
   Attainment,
   ClassResultRow,
   CourseSummary,
+  SavedPlan,
   StudentResult,
 } from "./dashboard.types.ts"
 
@@ -29,6 +30,10 @@ export const dashboardApi = {
     apiClient.get<ClassResultRow[]>(`/courses/${courseId}/dashboard/students`),
   student: (courseId: string, studentId: string) =>
     apiClient.get<StudentResult>(`/courses/${courseId}/dashboard/students/${studentId}`),
+  savePlan: (studentId: string, cloId: string, plan: string) =>
+    apiClient.put<SavedPlan>(`/students/${studentId}/remediation-plans/${cloId}`, { plan }),
+  deletePlan: (studentId: string, cloId: string) =>
+    apiClient.delete<{ deleted: true }>(`/students/${studentId}/remediation-plans/${cloId}`),
   export: (courseId: string) =>
     apiClient.download(`/courses/${courseId}/dashboard/export`, "results.xlsx"),
 }

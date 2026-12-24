@@ -87,6 +87,9 @@ export type StudentResult = {
   remediationPlans: { cloId: string; plan: string; updatedAt: string }[]
 }
 
+/** PUT /students/:studentId/remediation-plans/:cloId. */
+export type SavedPlan = { cloId: string; plan: string; updatedAt: string }
+
 /** GET /courses/:courseId/dashboard/summary — the overview page from one snapshot. */
 export type CourseSummary = {
   attainment: { data: Omit<Attainment, "meta">; meta: Attainment["meta"] }
