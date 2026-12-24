@@ -8,6 +8,8 @@ import { useLiveUpdates } from "./features/events/useLiveUpdates.ts"
 import { resumeSession } from "./lib/session.ts"
 import { appRoutes, courseRoutes, preloadPage, publicRoutes } from "./pages.config.ts"
 import { Loading } from "./components/page/Loading.tsx"
+import { PageState } from "./components/page/PageState.tsx"
+import { ApiError, NETWORK_MESSAGE, NETWORK_STATUS } from "./lib/apiClient.ts"
 
 const FullLoading = () => <Loading className="min-h-screen justify-center" />
 
@@ -17,6 +19,19 @@ function RequireSession() {
   const location = useLocation()
   useLiveUpdates()
   if (status === "checking") return <FullLoading />
+  if (status === "unreachable")
+    return (
+      <main className="mx-auto max-w-md px-4 py-16">
+        <PageState
+          loading={false}
+          error={new ApiError(NETWORK_STATUS, NETWORK_MESSAGE)}
+          onRetry={() => void resumeSession()}
+          what="ระบบ"
+        >
+          {null}
+        </PageState>
+      </main>
+    )
   if (status === "out")
     return <Navigate to="/auth/login" replace state={{ from: location.pathname }} />
   return <Outlet />

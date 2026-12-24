@@ -7,10 +7,11 @@ import type { Me } from "../../types/user.types.ts"
  * one from POST /auth/refresh, whose token is an httpOnly cookie (S-2).
  *
  * `status` drives the route guard: "checking" while the first refresh runs,
- * then "in" or "out".
+ * then "in" or "out" — or "unreachable" when that refresh got no answer, so
+ * nobody knows yet which of the two it is.
  */
 type AuthState = {
-  status: "checking" | "in" | "out"
+  status: "checking" | "in" | "out" | "unreachable"
   me: Me | null
   accessToken: string | null
   setAccessToken: (token: string) => void

@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import App from "./App.tsx"
 import { ApiError } from "./lib/apiClient.ts"
 import { errorText } from "./lib/errorText.ts"
+import { watchSession } from "./lib/session.ts"
 import "./index.css"
 
 /**
@@ -31,6 +32,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+watchSession(queryClient)
 
 const rootElement = document.getElementById("root")
 if (!rootElement) throw new Error("Root element #root not found")

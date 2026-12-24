@@ -46,7 +46,8 @@ export function useLiveUpdates() {
           ? await streamEvents(token, { onOpen, onEvent }, ctl.signal).catch(() => 0)
           : 401
         if (ctl.signal.aborted) return
-        if (status === 401 && !(await refreshSession())) return // apiClient signs the tab out
+        // Refused: the tab is signed out. No answer: the session may be fine, so try again later.
+        if (status === 401 && (await refreshSession().catch(() => null)) === false) return
         if (status === 200) delay = 1_000
         await sleep(delay, ctl.signal)
         delay = Math.min(delay * 2, MAX_DELAY_MS)

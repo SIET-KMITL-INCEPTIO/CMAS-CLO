@@ -29,6 +29,28 @@ class TooManyRequestsError extends Error {
 }
 
 /**
+ * FR-04: failed sign-ins per IP. Only failures count: a department signing in from
+ * one campus IP is many successes, while guessing is nothing but failures. One
+ * bucket for every route the returned hooks are put on, on top of the per-IP ceiling.
+ */
+export function failureLimit(app: FastifyInstance, max: number, timeWindow: string) {
+  const bucket = app.createRateLimit({ max, timeWindow, keyGenerator: (req) => req.ip })
+  return {
+    preHandler: async (req: FastifyRequest, reply: FastifyReply) => {
+      const seen = await bucket(req, { increment: false })
+      if (seen.isAllowed || seen.remaining > 0) return
+      reply.header("retry-after", seen.ttlInSeconds)
+      throw new TooManyRequestsError("sign-in failure limit")
+    },
+    // onSend, not onResponse: counted before the caller can send the next guess.
+    onSend: async (req: FastifyRequest, reply: FastifyReply) => {
+      const s = reply.statusCode
+      if (s >= 400 && s < 500 && s !== 429) await bucket(req)
+    },
+  }
+}
+
+/**
  * S-5: an import parses up to 10 MB in memory — 10 a minute per person. A route
  * preHandler, so it runs after the access hook and counts by the user id read
  * there. It used to be `config.rateLimit` keyed by the Authorization header,

@@ -3,7 +3,6 @@
  * search that opens the palette (Ctrl K), and the account button.
  */
 import { useEffect, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 import { ProfileModal } from "../../features/auth/ProfileModal.tsx"
 import { useAuthStore } from "../../features/auth/useAuthStore.ts"
@@ -56,7 +55,6 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
-  const queryClient = useQueryClient()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -89,7 +87,7 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
 
   const signOut = async () => {
     setMenuOpen(false)
-    await endSession(queryClient)
+    await endSession()
     navigate("/auth/login", { replace: true })
   }
 

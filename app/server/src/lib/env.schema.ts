@@ -41,7 +41,9 @@ export const envSchema = z
       .regex(/^smtps?:\/\//, "SMTP_URL must start with smtp:// or smtps://")
       .optional(),
     MAIL_FROM: z.string().min(1).default("CMAS <no-reply@kmitl.ac.th>"),
-    RATE_LIMIT_MAX: z.coerce.number().default(100),
+    // Per IP per RATE_LIMIT_WINDOW. A campus is one IP and opening a page is ~6 requests:
+    // 1200 is ~40 people opening 5 pages a minute each.
+    RATE_LIMIT_MAX: z.coerce.number().default(1200),
     RATE_LIMIT_WINDOW: z.string().default("1 minute"),
     // Requests carrying an Excel add-in token, per IP per RATE_LIMIT_WINDOW, in a bucket of
     // their own (middlewares/rate-limit.ts). One workbook polls every 3 s while in use (about
@@ -62,9 +64,10 @@ export const envSchema = z
         if (/^\d+$/.test(s)) return Number(s)
         return s
       }),
-    // POST /auth/refresh per IP per 15 minutes. Only the E2E job raises it: its
-    // browser makes every page load from one IP.
-    AUTH_REFRESH_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+    // POST /auth/refresh per IP per 15 minutes: one per page load and per open tab, so 600
+    // is ~40 people behind one campus IP with 15 each. Not a guessing limit: a refresh
+    // token is signed, and a forged one is refused before the database is read.
+    AUTH_REFRESH_LIMIT_MAX: z.coerce.number().int().positive().default(600),
   })
   // Threat model "Data Flow Sniffing": in production every hop carrying
   // student data is encrypted — the database connection and the browser's.
