@@ -125,6 +125,7 @@ End Sub
 
 Public Sub CmasPollToken()
     Dim body As String, status As Long, root As Variant, label As String
+    Dim code As String, courseName As String, section As String
     If mDeviceCode = "" Then Exit Sub
     If Now > mDeadline Then
         mDeviceCode = ""
@@ -142,8 +143,10 @@ Public Sub CmasPollToken()
         Case "ok"
             mToken = JPath(root, "data", "token")
             mCourseId = JPath(root, "data", "course", "id")
-            label = JPath(root, "data", "course", "code") & " " & JPath(root, "data", "course", "name") & _
-                    " Sec " & JPath(root, "data", "course", "section")
+            code = JPath(root, "data", "course", "code")
+            courseName = JPath(root, "data", "course", "name")
+            section = JPath(root, "data", "course", "section")
+            label = code & " " & courseName & " Sec " & section
             mDeviceCode = ""
             mFromTicket = False
             ' A score workbook belongs to one course; the approve page lets a

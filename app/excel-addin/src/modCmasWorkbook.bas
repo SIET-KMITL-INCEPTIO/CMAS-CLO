@@ -24,8 +24,13 @@ End Function
 
 ' A custom document property of this file, or "" when it has none.
 Public Function CmasProp(ByVal name As String) As String
+    CmasProp = CmasBookProp(ThisWorkbook, name)
+End Function
+
+' The same for any open workbook: the add-in uses it to leave score workbooks alone.
+Public Function CmasBookProp(ByVal wb As Workbook, ByVal name As String) As String
     On Error Resume Next
-    CmasProp = CStr(ThisWorkbook.CustomDocumentProperties(name).Value)
+    CmasBookProp = CStr(wb.CustomDocumentProperties(name).Value)
     Err.Clear
 End Function
 

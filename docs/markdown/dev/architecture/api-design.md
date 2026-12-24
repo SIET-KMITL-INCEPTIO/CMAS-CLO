@@ -327,7 +327,7 @@ Authorization: Bearer <accessToken>
 | ✅ | GET | `/excel/addin` | ไม่ต้องล็อกอิน | — | เวอร์ชันและ SHA-256 ของ add-in · `workbook {version, available}` ของไฟล์กรอกคะแนน · ไม่ดาวน์โหลดโค้ดอัตโนมัติ |
 | ✅ | GET | `/excel/addin/file` | ล็อกอินแล้ว (เว็บเท่านั้น) | — | ไฟล์ `CMAS.xlam` · 404 จนกว่าจะมี SHA-256 และไฟล์ตรงกับค่านั้น |
 | ✅ | POST | `/courses/:courseId/excel-links` | ผู้สอนของวิชา | ✅ `score.edit` | body `{userCode}` · `webSessionOnly`: token ของ add-in ใช้ไม่ได้แม้เป็นวิชาเดียวกัน (token หนึ่งออก token ถัดไปไม่ได้) |
-| ✅ | GET | `/courses/:courseId/excel-workbook` | ผู้สอนของวิชา | ✅ `score.edit` | ไฟล์กรอกคะแนน `.xlsm` ของวิชานี้ (VBA ชุดเดียวกับ add-in) ประทับ custom properties: ที่อยู่ API (จาก Host ของคำขอ), courseId, ชื่อวิชา และตั๋วเชื่อมต่อ (deviceCode ที่อนุมัติแล้ว ใช้ครั้งเดียว 10 นาที) · `webSessionOnly` · 10 ครั้ง/15 นาที · `Cache-Control: no-store` · 404 จนกว่า template จะมี SHA-256 และตรงกัน |
+| ✅ | GET | `/courses/:courseId/excel-workbook` | ผู้สอนของวิชา | ✅ `score.edit` | ไฟล์กรอกคะแนน `.xlsm` ของวิชานี้ (VBA ชุดเดียวกับ add-in) มีรายชื่อทุกคนและคะแนนล่าสุดในไฟล์แล้ว (`workbook-fill.ts`) ประทับ custom properties: ที่อยู่ API (จาก Host ของคำขอ), courseId, ชื่อวิชา และตั๋วเชื่อมต่อ (deviceCode ที่อนุมัติแล้ว ใช้ครั้งเดียว 10 นาที) · `webSessionOnly` · 10 ครั้ง/15 นาที · `Cache-Control: no-store` · 404 จนกว่า template จะมี SHA-256 และตรงกัน |
 | ✅ | GET | `/courses/:courseId/revision` | ผู้สอนของวิชา · token ของ add-in | ✅ `course.view` | `{revision}` · add-in ถามทุก 3 วินาทีขณะใช้งาน ทุก 10 วินาทีเมื่อว่าง · คำขอจาก Excel นับ rate limit แยกถัง (`RATE_LIMIT_EXCEL_MAX`) · ขยับหลังการเขียนที่สำเร็จทุกครั้ง (migration 0012) |
 | ✅ | GET | `/excel/links` | any | — (เฉพาะของตัวเอง) | การเชื่อมต่อที่ยังใช้ได้ |
 | ✅ | DELETE | `/excel/links/:linkId` | any | — (เฉพาะของตัวเอง) | ตัดการเชื่อมต่อทันที · ของคนอื่น → 404 |
@@ -862,7 +862,14 @@ POST /courses/:courseId/scores/import/commit      { "previewToken": "prv_01J..."
 ```jsonc
 // 200
 { "success": true, "data": { "uploadLogId": "clg1", "recordsOk": 39, "recordsFail": 3 } }
+// 409 — ข้อมูลเปลี่ยนหลังตรวจไฟล์ ไม่บันทึกอะไรเลย (รวม ScoreUploadLog)
+{ "success": false, "message": "ข้อมูลเปลี่ยนไปหลังตรวจไฟล์ …",
+  "errors": { "cells": [{ "studentId": "cls1", "activityId": "cla1", "label": "65010001 Quiz 1", "reason": "คะแนนถูกแก้หลังตรวจไฟล์" }] } }
 ```
+
+- **ตรวจซ้ำตอน commit** ใน transaction เดียวกับที่เขียน: คะแนนถูกแก้ · กิจกรรมปิด · นักศึกษาถอน · เกรดถูกตรึง → `409` ทั้งไฟล์ แล้วหน้าเว็บตรวจไฟล์เดิมให้ใหม่ (preview token ใช้ได้ครั้งเดียว)
+- ช่องที่ยกเว้นอยู่แล้ว นำเข้า "ยกเว้น" ซ้ำ → เหตุผลเดิมยังอยู่
+- การเขียนคะแนนกับการตรึงเกรดล็อกแถว `Course` (`repositories/course-lock.ts`) จึงไม่เกิดสลับกัน
 
 - **commit เฉพาะแถวที่ผ่าน** — แถวเสียไม่ทำให้ทั้งไฟล์ล้ม (FR-68)
   นี่คือข้อยกเว้นเดียวของ A-5: แถวที่ผ่านทั้งหมดอยู่ใน transaction เดียว แถวที่ไม่ผ่านถูกข้าม

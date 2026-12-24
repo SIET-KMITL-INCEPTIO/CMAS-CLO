@@ -3,6 +3,8 @@ import { ExcelController } from "./excel.controller.js"
 import { ExcelDeviceCodeRepository } from "./excel-device-code.repository.js"
 import { ExcelLinkRepository } from "./excel-link.repository.js"
 import { ExcelService } from "./excel.service.js"
+import { ScoreRepository } from "../scores/score.repository.js"
+import { ScoreService } from "../scores/scores.service.js"
 
 // Per IP per 15 minutes. /excel/device and /excel/token are public on purpose:
 // they ARE how the add-in signs in, like /auth/google (S-5).
@@ -15,7 +17,11 @@ const APPROVE_LIMIT = { max: 10, timeWindow: "15 minutes" }
 // Registered without a prefix: approving belongs under the course it is for (A-1, A-8).
 export async function excelRoutes(app: FastifyInstance) {
   const controller = new ExcelController(
-    new ExcelService(new ExcelDeviceCodeRepository(), new ExcelLinkRepository()),
+    new ExcelService(
+      new ExcelDeviceCodeRepository(),
+      new ExcelLinkRepository(),
+      new ScoreService(new ScoreRepository()),
+    ),
   )
 
   app.post(

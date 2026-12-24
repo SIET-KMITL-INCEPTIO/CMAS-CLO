@@ -23,7 +23,7 @@ const FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
 // XML 1.0 has no control characters but tab, LF and CR.
 const isXmlChar = (c: string) => c.charCodeAt(0) >= 0x20 || c === "\t" || c === "\n" || c === "\r"
 
-const escapeXml = (s: string) =>
+export const escapeXml = (s: string) =>
   [...s]
     .filter(isXmlChar)
     .join("")

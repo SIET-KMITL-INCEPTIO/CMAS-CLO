@@ -37,7 +37,7 @@ Private Const SHEET_BASE As String = "_cmas"
 '             D1 the connection status (not on the paper form)
 '             Everything in C2..C3 is the course's own data (Course row, data.course
 '             of the grid), so the sheet names no institution and fits any school.
-'   row 4     headers: code, name, "activity n" + name + [id], total
+'   row 4     headers: code, name, "activity n" + name, total
 '   row 5     full marks, row 6 on: one student per row, total = SUM
 Private Const ROW_TITLE As Long = 1
 Private Const ROW_INFO As Long = 2
@@ -77,9 +77,11 @@ Private Const GREY As Long = 15921906  ' RGB(242, 242, 242)
 '   A3 shape        B3 <fingerprint of activities and students>
 '   A4 layout       B4 <LAYOUT>
 '   row 1, col c >= FIRST_COL: maxScore     row 2: 1 if the activity is closed
-'   row 3, col c: activityId
+'   row 4 (ROW_HEAD), col c: activityId
 '   col A, row r >= FIRST_ROW: studentId    col B: 1 if withdrawn
 '   (r, c) in the score area: the base value ("" / number / "x")
+' The server writes both sheets into every downloaded score workbook
+' (workbook-fill.ts), in these coordinates; a server test compares the constants.
 
 Private mEvents As clsCmasAppEvents
 Private mBook As Workbook
@@ -365,17 +367,30 @@ Private Function Signature(ByVal acts As Collection, ByVal studs As Collection) 
     ' The header is part of the shape: a renamed course or a new instructor redraws the sheet.
     out = mHdrCode & "|" & mHdrName & "|" & mHdrCredits & "|" & mHdrTerm & "|" & mHdrTeachers & "#"
     For Each a In acts
-        out = out & a("id") & "|" & a("name") & "|" & JsonNum(a("maxScore")) & "|" & _
-              IIf(IsNull(a("closedAt")), "", "c") & ";"
+        AddPart out, a("id")
+        AddPart out, a("name")
+        AddPart out, JsonNum(a("maxScore"))
+        AddPart out, IIf(IsNull(a("closedAt")), "", "c")
     Next a
     out = out & "#"
     For Each s In studs
-        out = out & s("id") & "|" & s("studentCode") & "|" & s("name") & "|" & s("status") & ";"
+        AddPart out, s("id")
+        AddPart out, s("studentCode")
+        AddPart out, s("name")
+        AddPart out, s("status")
     Next s
     ' The full text passes a cell's 32,767-character limit at about 400 students,
     ' so the base sheet keeps a fingerprint of it instead.
     Signature = Fingerprint(out)
 End Function
+
+' A map's value is read here, as an argument, and never inside a longer `&` chain.
+' VBA loses the text to the left of `& a("name")` (a clsCmasMap in a Variant): the
+' activity headers read "NameName", and a renamed activity left this text unchanged,
+' so the sheet was not redrawn. build-excel-addin.py check refuses that form.
+Private Sub AddPart(ByRef out As String, ByVal part As String)
+    out = out & part & "|"
+End Sub
 
 ' Length and two independent polynomial hashes: short, and a change in names,
 ' ids, statuses or activities moves it. Doubles stay exact below 2^53.
@@ -394,26 +409,28 @@ Private Function Fingerprint(ByVal s As String) As String
 End Function
 
 Private Sub Render(ByVal acts As Collection, ByVal studs As Collection)
-    Dim sig As String, hadTable As Boolean
+    Dim sig As String, was As String, kept As Collection, lost As Long
     Dim errNo As Long, errSrc As String, errDesc As String
     sig = Signature(acts, studs)
-    hadTable = (mLastRow >= FIRST_ROW)
+    Set kept = New Collection
     Application.ScreenUpdating = False
     mApplying = True
     On Error GoTo finish
     Unprotect
     ' Also when the sheet's size is not the grid's: FillValues sizes its arrays from
     ' the grid and writes them into the sheet's area, and the two must be the same.
-    If CStr(mBase.Range("B3").Value) <> sig _
+    was = CStr(mBase.Range("B3").Value)
+    If was <> sig _
        Or mLastCol <> FIRST_COL + acts.Count - 1 _
        Or mLastRow <> FIRST_ROW + studs.Count - 1 Then
-        If hadTable And mConflict.Count > 0 Then
-            ' Red cells cannot be kept across a redraw; say so rather than drop them silently.
-            CmasMsg T("structureChanged"), vbInformation
-        End If
+        ' A downloaded file is always drawn on its first connect, so what the
+        ' instructor typed in a red cell must outlive a redraw.
+        Set kept = ConflictsById()
         DrawLayout acts, studs, sig
+        lost = PutConflictsBack(kept)
     End If
     FillValues acts, studs
+    If kept.Count > 0 Then MarkKeptConflicts
 finish:
     ' Saved first: the On Error inside Protect clears Err.
     errNo = Err.Number: errSrc = Err.Source: errDesc = Err.Description
@@ -428,11 +445,49 @@ finish:
     mApplying = False
     Application.ScreenUpdating = True
     If errNo <> 0 Then Err.Raise errNo, errSrc, errDesc
+    ' A red cell whose student or activity is gone cannot be kept: say so.
+    If lost > 0 Then CmasMsg T("structureChanged"), vbInformation
+End Sub
+
+' The red cells as (student id, activity id, what was typed): their rows and
+' columns may move in a redraw.
+Private Function ConflictsById() As Collection
+    Dim out As New Collection, k As Variant
+    For Each k In mConflict.Keys
+        out.Add Array(CStr(mBase.Cells(RowOf(k), 1).Value), _
+                      CStr(mBase.Cells(ROW_HEAD, ColOf(k)).Value), CellAt(k).Value)
+    Next k
+    Set ConflictsById = out
+End Function
+
+' Returns how many no longer have a cell that can be edited.
+Private Function PutConflictsBack(ByVal kept As Collection) As Long
+    Dim x As Variant, k As String, n As Long
+    For Each x In kept
+        k = KeyOfIds(x(0), x(1))
+        If k <> "" Then If mLocked.Exists(k) Then k = ""
+        If k = "" Then
+            n = n + 1
+        Else
+            CellAt(k).Value = x(2)
+            mConflict.Store k, True
+        End If
+    Next x
+    PutConflictsBack = n
+End Function
+
+' After FillValues: the base now holds what CMAS has, which the note quotes.
+Private Sub MarkKeptConflicts()
+    Dim k As Variant
+    For Each k In mConflict.Keys
+        MarkConflict CellAt(k), FromNorm(Norm(BaseAt(k).Value))
+    Next k
 End Sub
 
 Private Sub DrawLayout(ByVal acts As Collection, ByVal studs As Collection, ByVal sig As String)
     Dim j As Long, i As Long, a As Variant, s As Variant, r As Long, c As Long
     Dim closed() As Boolean, withdrawn() As Boolean, colTotal As Long
+    Dim actName As String
 
     mSheet.Cells.Clear
     mSheet.Cells.ClearComments
@@ -468,7 +523,9 @@ Private Sub DrawLayout(ByVal acts As Collection, ByVal studs As Collection, ByVa
         mBase.Cells(ROW_HEAD, c).Value = a("id")
         ' The name only: the id lives in the hidden _cmas sheet (row ROW_HEAD), which is
         ' what the sync reads. In a 14-wide column a 25-character id wrapped over the name.
-        WriteText mSheet.Cells(ROW_HEAD, c), T("hdrActivity", CStr(j + 1)) & vbLf & a("name")
+        ' Read before the `&` (see AddPart).
+        actName = a("name")
+        WriteText mSheet.Cells(ROW_HEAD, c), T("hdrActivity", CStr(j + 1)) & vbLf & actName
         mSheet.Cells(ROW_MAX, c).Value = a("maxScore")
         j = j + 1
     Next a
@@ -564,13 +621,15 @@ Private Sub FormatTable(ByVal colTotal As Long, ByVal lastRow As Long)
         mSheet.Range(mSheet.Cells(FIRST_ROW, COL_CODE), mSheet.Cells(lastRow, COL_CODE)).HorizontalAlignment = xlCenter
         mSheet.Range(mSheet.Cells(FIRST_ROW, FIRST_COL), mSheet.Cells(lastRow, colTotal)).HorizontalAlignment = xlCenter
     End If
-    mSheet.Rows(ROW_HEAD).RowHeight = 48
     mSheet.Columns(COL_CODE).ColumnWidth = 14
     mSheet.Columns(COL_NAME).ColumnWidth = 30
     If colTotal > FIRST_COL Then
         mSheet.Range(mSheet.Columns(FIRST_COL), mSheet.Columns(colTotal - 1)).ColumnWidth = 14
     End If
     mSheet.Columns(colTotal).ColumnWidth = 11
+    ' After the widths: as tall as the longest activity name needs, so none is cut.
+    mSheet.Rows(ROW_HEAD).AutoFit
+    If mSheet.Rows(ROW_HEAD).RowHeight < 48 Then mSheet.Rows(ROW_HEAD).RowHeight = 48
 End Sub
 
 ' Server values into the base everywhere, and into the visible sheet except
@@ -776,7 +835,7 @@ End Sub
 ' 422: nothing was written. The refused cells go back to CMAS's value, with the reasons.
 Private Sub TakeRefusals(ByVal resp As String)
     Dim root As Variant, refused As Variant, x As Variant, k As String
-    Dim n As Long, reasons As String
+    Dim n As Long, reasons As String, code As String, why As String
     JsonParse resp, root
     If Not IsObject(JPath(root, "errors", "rows")) Then SetStatus T("stOffline"): Exit Sub
     Set refused = JPath(root, "errors", "rows")
@@ -787,7 +846,9 @@ Private Sub TakeRefusals(ByVal resp As String)
             mDirty.Remove k
             n = n + 1
             If n <= 5 Then
-                reasons = reasons & mSheet.Cells(RowOf(k), COL_CODE).Value & "  " & x("reason") & vbLf
+                code = CStr(mSheet.Cells(RowOf(k), COL_CODE).Value)
+                why = x("reason")
+                reasons = reasons & code & "  " & why & vbLf
             End If
         End If
     Next x
@@ -845,13 +906,16 @@ End Function
 
 ' ---------------------------------------------------------------- the workbook
 
-' Reuse an open workbook that already holds this course (edits made offline included).
+' Reuse an open workbook that already holds this course (edits made offline included),
+' but never a score workbook: it syncs itself, and two syncs would send every edit twice.
 Private Function AttachExistingBook(ByVal courseId As String) As Boolean
     Dim wb As Workbook
     For Each wb In Application.Workbooks
-        If AttachBook(wb, courseId) Then
-            AttachExistingBook = True
-            Exit Function
+        If CmasBookProp(wb, "CmasCourseId") = "" Then
+            If AttachBook(wb, courseId) Then
+                AttachExistingBook = True
+                Exit Function
+            End If
         End If
     Next wb
 End Function
@@ -968,8 +1032,9 @@ Private Sub Protect()
     ' Not security (anyone can unprotect); it stops sorting and inserting rows,
     ' which would break the row-to-student mapping, and editing grey cells.
     ' UserInterfaceOnly lets this code write; it is not saved, so it is set on every attach.
+    ' It does not cover notes: with DrawingObjects protected a red cell got no note.
     On Error Resume Next
-    mSheet.Protect UserInterfaceOnly:=True, AllowFormattingColumns:=True, AllowFormattingRows:=True
+    mSheet.Protect DrawingObjects:=False, UserInterfaceOnly:=True, AllowFormattingColumns:=True, AllowFormattingRows:=True
 End Sub
 
 Private Sub Unprotect()
