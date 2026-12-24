@@ -9,25 +9,20 @@ import { resumeSession } from "./lib/session.ts"
 import { appRoutes, courseRoutes, preloadPage, publicRoutes } from "./pages.config.ts"
 import { Loading } from "./components/page/Loading.tsx"
 import { PageState } from "./components/page/PageState.tsx"
-import { ApiError, NETWORK_MESSAGE, NETWORK_STATUS } from "./lib/apiClient.ts"
 
 const FullLoading = () => <Loading className="min-h-screen justify-center" />
 
 /** Signed-in routes only. A reload resumes the session from the refresh cookie first. */
 function RequireSession() {
   const status = useAuthStore((s) => s.status)
+  const problem = useAuthStore((s) => s.problem)
   const location = useLocation()
   useLiveUpdates()
   if (status === "checking") return <FullLoading />
   if (status === "unreachable")
     return (
       <main className="mx-auto max-w-md px-4 py-16">
-        <PageState
-          loading={false}
-          error={new ApiError(NETWORK_STATUS, NETWORK_MESSAGE)}
-          onRetry={() => void resumeSession()}
-          what="ระบบ"
-        >
+        <PageState loading={false} error={problem} onRetry={() => void resumeSession()} what="ระบบ">
           {null}
         </PageState>
       </main>

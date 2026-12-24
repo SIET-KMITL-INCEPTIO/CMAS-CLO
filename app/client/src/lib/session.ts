@@ -24,7 +24,7 @@ export function resumeSession(): Promise<void> {
       // No answer is not a refusal (#174): keep the session and let the user try again.
       if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429)
         store.signedOut()
-      else useAuthStore.setState({ status: "unreachable" })
+      else useAuthStore.setState({ status: "unreachable", problem: err })
     }
   })().finally(() => {
     resuming = null

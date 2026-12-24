@@ -73,6 +73,15 @@ describe("no answer is not a refusal (#174)", () => {
     expect(useAuthStore.getState()).toMatchObject({ status: "in", me: ME })
   })
 
+  it("keeps the reason, so a busy server is not reported as a broken connection", async () => {
+    fetchMock.mockResolvedValueOnce(json(503, { message: "ระบบไม่ว่างชั่วคราว" }))
+    await resumeSession()
+    expect(useAuthStore.getState().problem).toMatchObject({
+      status: 503,
+      message: "ระบบไม่ว่างชั่วคราว",
+    })
+  })
+
   it("a page call whose refresh gets no answer fails as offline, still signed in", async () => {
     useAuthStore.setState({ status: "in", me: ME, accessToken: "old" })
     fetchMock.mockResolvedValueOnce(json(401, {})).mockRejectedValueOnce(new TypeError("x"))
