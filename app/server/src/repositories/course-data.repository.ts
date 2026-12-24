@@ -3,6 +3,7 @@
  * The only reader the dashboard, the grading page and every export use, so
  * they cannot disagree about which rows count. Shared by modules/dashboard and modules/grading, so it lives in repositories/.
  */
+import type { Prisma } from "@prisma/client"
 import { prisma } from "../db/prisma.js"
 import type { CourseData } from "../lib/attainment.js"
 import { groupByCourse } from "./course-data-group.js"
@@ -39,38 +40,39 @@ const STUDENT_ORDER = { studentCode: "asc" } as const
 const SCORE = { studentId: true, activityId: true, score: true, status: true } as const
 
 export class CourseDataRepository {
-  async load(courseId: string) {
+  /** `db`: a transaction, for a caller that must read under its own locks (freeze). */
+  async load(courseId: string, db: Prisma.TransactionClient = prisma) {
     const [course, clos, objectives, activities, cells, students, scores, bands, grades, plans] =
       // Promise.all, not $transaction([...]): a batch transaction runs its queries one
       // after another on one connection plus BEGIN/COMMIT, ~12 round trips through
       // Supabase's pooler. These are reads, and a batch transaction is READ COMMITTED
       // anyway (no shared snapshot), so running them side by side loses nothing.
       await Promise.all([
-        prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: COURSE }),
-        prisma.cLO.findMany({ where: { courseId }, orderBy: CLO_ORDER, select: CLO }),
-        prisma.behavioralObjective.findMany({
+        db.course.findUniqueOrThrow({ where: { id: courseId }, select: COURSE }),
+        db.cLO.findMany({ where: { courseId }, orderBy: CLO_ORDER, select: CLO }),
+        db.behavioralObjective.findMany({
           where: { clo: { courseId } },
           orderBy: [...OBJECTIVE_ORDER],
           select: OBJECTIVE,
         }),
-        prisma.activity.findMany({
+        db.activity.findMany({
           where: { courseId },
           orderBy: ACTIVITY_ORDER,
           select: ACTIVITY,
         }),
-        prisma.assessmentCriteria.findMany({ where: { activity: { courseId } }, select: CELL }),
-        prisma.student.findMany({ where: { courseId }, orderBy: STUDENT_ORDER, select: STUDENT }),
-        prisma.score.findMany({ where: { activity: { courseId } }, select: SCORE }),
-        prisma.gradeBand.findMany({
+        db.assessmentCriteria.findMany({ where: { activity: { courseId } }, select: CELL }),
+        db.student.findMany({ where: { courseId }, orderBy: STUDENT_ORDER, select: STUDENT }),
+        db.score.findMany({ where: { activity: { courseId } }, select: SCORE }),
+        db.gradeBand.findMany({
           where: { courseId },
           orderBy: { minValue: "desc" },
           select: { grade: true, minValue: true },
         }),
-        prisma.studentGrade.findMany({
+        db.studentGrade.findMany({
           where: { student: { courseId } },
           select: { studentId: true, totalPercent: true, grade: true, overrideReason: true },
         }),
-        prisma.remediationPlan.findMany({
+        db.remediationPlan.findMany({
           where: { student: { courseId } },
           select: { studentId: true, cloId: true, plan: true, updatedAt: true },
         }),

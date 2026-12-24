@@ -7,11 +7,11 @@ const cell = { studentId: "s1", activityId: "a1", score: 8, from: null }
 
 function setup(conflicts: unknown[] = [], bump = vi.fn(async () => 42 as number | null)) {
   const scores = {
-    context: vi.fn(async () => ({
-      students: [{ id: "s1", studentCode: "6501", status: "ENROLLED", grade: null }],
-      activities: [{ id: "a1", name: "สอบ", maxScore: 10, closedAt: null }],
+    writeIfUnchanged: vi.fn(async () => ({
+      refused: [],
+      conflicts,
+      written: conflicts.length ? 0 : 1,
     })),
-    writeIfUnchanged: vi.fn(async () => ({ conflicts, written: conflicts.length ? 0 : 1 })),
   } as unknown as ScoreRepository
   return { service: new ScoreService(scores, { bump }), bump }
 }

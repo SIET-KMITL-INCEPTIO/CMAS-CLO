@@ -10,6 +10,12 @@ import {
   STUDENT_CODE_HEADER,
 } from "../../lib/excel.js"
 import { savePreview, takePreview } from "../../lib/preview-store.js"
+import {
+  changedSinceCheck,
+  misplacedReasons,
+  refusals,
+  type LabelledCell,
+} from "./score-refusals.js"
 import type { IncomingCell, ScoreRepository } from "./score.repository.js"
 import { cellOf, type CellValue } from "./score-writer.repository.js"
 import type { PutScoresInput } from "./scores.validator.js"
@@ -31,7 +37,7 @@ const PREVIEW_GONE = "ผลตรวจไฟล์หมดอายุหร�
 
 type ScorePreview = {
   fileName: string
-  cells: { studentId: string; activityId: string; to: CellValue }[]
+  cells: LabelledCell[]
   okRows: number
   failedRows: number
   rejects: { row: number; studentCode: string; field: string; value: string; reason: string }[]
@@ -135,38 +141,23 @@ export class ScoreService {
     input: Omit<PutScoresInput, "source"> & { source: PutScoresInput["source"] | "EXCEL" },
     userId: string,
   ) {
-    const studentIds = [...new Set(input.scores.map((c) => c.studentId))]
-    const activityIds = [...new Set(input.scores.map((c) => c.activityId))]
-    const { students, activities } = await this.scores.context(courseId, studentIds, activityIds)
-    const student = new Map(students.map((s) => [s.id, s]))
-    const activity = new Map(activities.map((a) => [a.id, a]))
-
-    const rows: { studentId: string; activityId: string; reason: string }[] = []
-    for (const c of input.scores) {
-      const s = student.get(c.studentId)
-      const a = activity.get(c.activityId)
-      const refuse = (reason: string) =>
-        rows.push({ studentId: c.studentId, activityId: c.activityId, reason })
-      if (!s || !a) refuse("นักศึกษาหรือกิจกรรมไม่ใช่ของรายวิชานี้")
-      else if (a.closedAt) refuse(`${a.name} ปิดรับคะแนนแล้ว — เปิดรับคะแนนอีกครั้งก่อนแก้`)
-      else if (s.status === "WITHDRAWN") refuse(`${s.studentCode} ถอนรายวิชาแล้ว`)
-      else if (s.grade) refuse(`${s.studentCode} เกรดถูกตรึงแล้ว`)
-      else if (typeof c.score === "number" && c.score > a.maxScore) {
-        refuse(`คะแนนเกินคะแนนเต็ม ${a.maxScore}`)
-      } else if (c.score !== "EXCUSED" && c.reason !== undefined) {
-        refuse("เหตุผลใส่ได้เฉพาะช่องที่ยกเว้น")
-      }
-    }
-    if (rows.length)
-      throw new BusinessRuleError("มีช่องที่บันทึกไม่ได้ — ไม่ได้บันทึกช่องใดเลย", { rows })
-
     const cells: IncomingCell[] = input.scores.map((c) => ({
       studentId: c.studentId,
       activityId: c.activityId,
       to: fromGrid(c.score, c.reason),
       seen: c.from,
     }))
-    const result = await this.scores.writeIfUnchanged(cells, input.source, userId)
+    const result = await this.scores.writeIfUnchanged(
+      courseId,
+      cells,
+      input.source,
+      userId,
+      (context) => [...refusals(cells, context), ...misplacedReasons(input.scores)],
+    )
+    if (result.refused.length)
+      throw new BusinessRuleError("มีช่องที่บันทึกไม่ได้ — ไม่ได้บันทึกช่องใดเลย", {
+        rows: result.refused,
+      })
     if (result.conflicts.length) {
       throw new ConflictError("มีคนแก้ช่องเหล่านี้ไปก่อนแล้ว — โหลดใหม่แล้วตรวจอีกครั้ง", {
         cells: result.conflicts.map((c) => ({ ...c, current: toGrid(c.current) })),
@@ -214,7 +205,11 @@ export class ScoreService {
   /** Design #59 · FR-69: every row checked, nothing written, empty cells never overwrite. */
   async previewImport(courseId: string, userId: string, file: Buffer, fileName: string) {
     const table = readTable(file)
-    const [students, activities] = await this.scores.roster(courseId)
+    const [[students, activities], stored] = await Promise.all([
+      this.scores.roster(courseId),
+      this.scores.currentCells(courseId),
+    ])
+    const seenIn = new Map(stored.map((r) => [`${r.studentId}|${r.activityId}`, toGrid(cellOf(r))]))
     const byCode = new Map(students.map((s) => [s.studentCode, s]))
 
     // A column is found by the [id] the template writes, else by its name before " (เต็ม".
@@ -301,7 +296,9 @@ export class ScoreService {
           data.cells.push({
             studentId: s!.id,
             activityId,
-            to: v === "EXCUSED" ? { excused: true, reason: null } : { score: v, excused: false },
+            to: fromGrid(v),
+            seen: seenIn.get(`${s!.id}|${activityId}`) ?? null,
+            label: `${studentCode} ${activityById.get(activityId)!.name}`,
           })
         }
       }
@@ -319,15 +316,21 @@ export class ScoreService {
   async commitImport(courseId: string, userId: string, token: string) {
     const data = takePreview<ScorePreview>("SCORE", token, courseId, userId)
     if (!data) throw new BusinessRuleError(PREVIEW_GONE)
-    return this.scores.commitImport(
+    const cells = data.cells.map(({ label: _label, ...c }) => c)
+    const result = await this.scores.commitImport(
       courseId,
       userId,
       data.fileName,
-      data.cells,
+      cells,
       data.okRows,
       data.failedRows,
       data.rejects,
+      (context) => refusals(cells, context),
     )
+    const changed = changedSinceCheck(data.cells, result)
+    if (changed) throw new ConflictError(changed.message, { cells: changed.cells })
+    const { uploadLogId } = result
+    return { uploadLogId, recordsOk: data.okRows, recordsFail: data.failedRows }
   }
 
   // ── history (design #62-#64) ──

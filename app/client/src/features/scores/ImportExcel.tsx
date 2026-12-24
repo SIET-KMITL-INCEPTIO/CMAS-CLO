@@ -8,6 +8,7 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Chip } from "../../components/ui/Badges.tsx"
+import { ApiError } from "../../lib/apiClient.ts"
 import { studentsApi } from "../students/students.api.ts"
 import { useCommitRosterImport } from "../students/useStudents.ts"
 import { scoresApi } from "./scores.api.ts"
@@ -60,7 +61,14 @@ export function ImportExcel({
         uploadLogId: x.uploadLogId,
       })
     }
-    const opts = { onSuccess: finish, onError: (err: Error) => toast.error(err.message) }
+    const opts = {
+      onSuccess: finish,
+      onError: (err: Error) => {
+        toast.error(err.message)
+        // The course moved after the check and the preview is used up: check the file again.
+        if (err instanceof ApiError && err.status === 409 && file) check.mutate(file)
+      },
+    }
     if (kind === "roster") commitRoster.mutate(preview.previewToken, opts)
     else commitScores.mutate(preview.previewToken, opts)
   }

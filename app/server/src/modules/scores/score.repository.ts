@@ -1,6 +1,7 @@
 /** Score, ScoreUploadLog, UploadReject and ScoreChange reads; every write goes through writeCells (A-12). */
 import { Prisma, type ScoreChangeSource } from "@prisma/client"
 import { prisma } from "../../db/prisma.js"
+import { lockCourseForScores } from "../../repositories/course-lock.js"
 import { cellOf, writeCells, type CellValue, type CellWrite } from "./score-writer.repository.js"
 
 /** `seen` is the cell as the client last showed it (D-3): a number, "EXCUSED" or null. */
@@ -9,6 +10,22 @@ export type IncomingCell = {
   activityId: string
   to: CellValue | null
   seen: number | "EXCUSED" | null
+}
+
+type CellKey = { studentId: string; activityId: string }
+const keyOf = (c: CellKey) => `${c.studentId}|${c.activityId}`
+
+/** The rows a write depends on, read under lock in the transaction that writes. */
+export type WriteContext = {
+  students: { id: string; studentCode: string; status: string; frozen: boolean }[]
+  activities: { id: string; name: string; maxScore: number; closedAt: Date | null }[]
+}
+export type RefusedCell = CellKey & { reason: string }
+/** The service's rules: which cells may not be written as things stand. */
+type Check = (context: WriteContext) => RefusedCell[]
+type NotWritten = {
+  refused: RefusedCell[]
+  conflicts: (CellKey & { current: CellValue | null })[]
 }
 
 const asSeen = (v: CellValue | null) => (v === null ? null : v.excused ? "EXCUSED" : v.score)
@@ -73,72 +90,97 @@ export class ScoreRepository {
     return { activities, total, students, progress, enrolled, course }
   }
 
-  /** What a write must be checked against: the students and activities it names, inside this course. */
-  async context(courseId: string, studentIds: string[], activityIds: string[]) {
-    const [students, activities] = await Promise.all([
-      prisma.student.findMany({
-        where: { courseId, id: { in: studentIds } },
-        select: { id: true, studentCode: true, status: true, grade: { select: { id: true } } },
-      }),
-      prisma.activity.findMany({
-        where: { courseId, id: { in: activityIds } },
-        select: { id: true, name: true, maxScore: true, closedAt: true },
-      }),
-    ])
-    return { students, activities }
+  /**
+   * D-3 · FR-63: locks what the cells depend on, then says what stands in the way:
+   * cells the rules refuse, else cells that no longer hold what the client last saw.
+   * The locks last until the transaction ends, so nothing it found can change before
+   * the write: no closing, withdrawal, freeze or other score in between.
+   * Lock order is the same for every writer: course, activities, students, scores.
+   */
+  private async inspect(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+    cells: IncomingCell[],
+    check: Check,
+  ) {
+    const studentIds = [...new Set(cells.map((c) => c.studentId))]
+    const activityIds = [...new Set(cells.map((c) => c.activityId))]
+    await lockCourseForScores(tx, courseId)
+    const activities = await tx.$queryRaw<WriteContext["activities"]>`
+      SELECT id, name, "maxScore", "closedAt" FROM "Activity"
+       WHERE "courseId" = ${courseId} AND id = ANY(${activityIds}::text[])
+       ORDER BY id FOR SHARE`
+    const students = await tx.$queryRaw<WriteContext["students"]>`
+      SELECT s.id, s."studentCode", s.status::text AS status,
+             EXISTS (SELECT 1 FROM "StudentGrade" g WHERE g."studentId" = s.id) AS frozen
+        FROM "Student" s
+       WHERE s."courseId" = ${courseId} AND s.id = ANY(${studentIds}::text[])
+       ORDER BY s.id FOR SHARE OF s`
+    const refused = check({ students, activities })
+    const none = { now: new Map<string, CellValue>() }
+    if (refused.length) return { refused, conflicts: [], ...none }
+
+    const current = await tx.$queryRaw<
+      (CellKey & { score: number | null; status: string; excuseReason: string | null })[]
+    >`SELECT "studentId", "activityId", score, status::text AS status, "excuseReason"
+        FROM "Score"
+       WHERE ("studentId", "activityId") IN (
+         SELECT * FROM unnest(${cells.map((c) => c.studentId)}::text[],
+                              ${cells.map((c) => c.activityId)}::text[]))
+       ORDER BY "studentId", "activityId" FOR UPDATE`
+    const now = new Map(current.map((r) => [keyOf(r), cellOf(r)]))
+    const conflicts = cells
+      .map((c) => ({ cell: c, current: now.get(keyOf(c)) ?? null }))
+      .filter((x) => asSeen(x.current) !== x.cell.seen)
+      .map(({ cell: { studentId, activityId }, current }) => ({ studentId, activityId, current }))
+    return { refused, conflicts, now }
   }
 
-  /**
-   * D-3: lock the existing cells, compare each with what the client last saw,
-   * and write only if every one still matches — one transaction (FR-63).
-   * Returns the cells that changed under the client instead of writing.
-   */
-  writeIfUnchanged(cells: IncomingCell[], source: ScoreChangeSource, userId: string) {
+  /** Writes every cell, or none and says which stood in the way (FR-63). */
+  writeIfUnchanged(
+    courseId: string,
+    cells: IncomingCell[],
+    source: ScoreChangeSource,
+    userId: string,
+    check: Check,
+  ): Promise<NotWritten & { written: number }> {
     return prisma.$transaction(
       async (tx) => {
-        const pairs = cells.map((c) => Prisma.sql`(${c.studentId}, ${c.activityId})`)
-        const current = await tx.$queryRaw<
-          {
-            studentId: string
-            activityId: string
-            score: number | null
-            status: string
-            excuseReason: string | null
-          }[]
-        >`SELECT "studentId", "activityId", score, status::text AS status, "excuseReason"
-            FROM "Score" WHERE ("studentId", "activityId") IN (${Prisma.join(pairs)}) FOR UPDATE`
-        const now = new Map(current.map((r) => [`${r.studentId}|${r.activityId}`, cellOf(r)]))
-        const valueOf = (c: IncomingCell) => now.get(`${c.studentId}|${c.activityId}`) ?? null
-        const conflicts = cells
-          .filter((c) => asSeen(valueOf(c)) !== c.seen)
-          .map((c) => ({ studentId: c.studentId, activityId: c.activityId, current: valueOf(c) }))
-        if (conflicts.length) return { conflicts, written: 0 }
+        const { refused, conflicts, now } = await this.inspect(tx, courseId, cells, check)
+        if (refused.length || conflicts.length) return { refused, conflicts, written: 0 }
         // History records what the database held, reason included — not what the client sent.
         const writes: CellWrite[] = cells.map((c) => ({
           studentId: c.studentId,
           activityId: c.activityId,
-          from: valueOf(c),
+          from: now.get(keyOf(c)) ?? null,
           to: c.to,
         }))
-        return { conflicts: [], written: await writeCells(tx, writes, source, userId) }
+        return { refused, conflicts, written: await writeCells(tx, writes, source, userId) }
       },
       { timeout: 30_000 },
     )
   }
 
-  /** FR-68 / FR-71: the accepted cells, the log (even with 0 rows) and its rejects, together. */
+  /**
+   * FR-68 / FR-71: the accepted cells, the log (even with 0 rows) and its rejects,
+   * together. `seen` is the cell when the file was checked: when anything moved
+   * since, nothing is written, the log included.
+   */
   commitImport(
     courseId: string,
     userId: string,
     fileName: string,
-    cells: { studentId: string; activityId: string; to: CellValue }[],
+    cells: IncomingCell[],
     okRows: number,
     failedRows: number,
     /** One per refused cell; a row can have several (FR-68). */
     rejects: { row: number; studentCode: string; field: string; value: string; reason: string }[],
-  ) {
+    check: Check,
+  ): Promise<NotWritten & { uploadLogId: string | null }> {
     return prisma.$transaction(
       async (tx) => {
+        const { refused, conflicts, now } = await this.inspect(tx, courseId, cells, check)
+        if (refused.length || conflicts.length) return { refused, conflicts, uploadLogId: null }
         const log = await tx.scoreUploadLog.create({
           data: {
             courseId,
@@ -151,34 +193,31 @@ export class ScoreRepository {
           },
           select: { id: true },
         })
-        if (cells.length) {
-          // `from` is read at commit time, so the history shows what was really overwritten.
-          const existing = await tx.score.findMany({
-            where: { OR: cells.map((c) => ({ studentId: c.studentId, activityId: c.activityId })) },
-            select: {
-              studentId: true,
-              activityId: true,
-              score: true,
-              status: true,
-              excuseReason: true,
-            },
-          })
-          const before = new Map(existing.map((r) => [`${r.studentId}|${r.activityId}`, cellOf(r)]))
-          await writeCells(
-            tx,
-            cells.map((c) => ({
-              ...c,
-              from: before.get(`${c.studentId}|${c.activityId}`) ?? null,
-            })),
-            "IMPORT",
-            userId,
-            log.id,
-          )
-        }
-        return { uploadLogId: log.id, recordsOk: okRows, recordsFail: failedRows }
+        const writes: CellWrite[] = cells.map((c) => {
+          const from = now.get(keyOf(c)) ?? null
+          // A file says only "excused": a cell already excused keeps the reason it has.
+          const to = c.to?.excused && from?.excused ? from : c.to
+          return { studentId: c.studentId, activityId: c.activityId, from, to }
+        })
+        await writeCells(tx, writes, "IMPORT", userId, log.id)
+        return { refused, conflicts, uploadLogId: log.id }
       },
       { timeout: 60_000 },
     )
+  }
+
+  /** Every stored cell of the course, for the import's check. */
+  currentCells(courseId: string) {
+    return prisma.score.findMany({
+      where: { activity: { courseId } },
+      select: {
+        studentId: true,
+        activityId: true,
+        score: true,
+        status: true,
+        excuseReason: true,
+      },
+    })
   }
 
   /** Every student and activity of the course, for import matching and the template. */

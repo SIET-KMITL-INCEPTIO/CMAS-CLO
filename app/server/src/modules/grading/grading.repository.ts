@@ -1,6 +1,8 @@
 /** GradeBand, StudentGrade and the grading columns of Course (design #65-#70). */
+import type { Prisma } from "@prisma/client"
 import { prisma } from "../../db/prisma.js"
 import type { Band } from "../../lib/grade-ladder.js"
+import { lockCourseForFreeze } from "../../repositories/course-lock.js"
 
 export class GradingRepository {
   countFrozen(courseId: string) {
@@ -28,11 +30,19 @@ export class GradingRepository {
   /**
    * CR-11: freeze. Rows an instructor overrode keep their grade and reason;
    * every other issued row is written fresh, and a student who is no longer
-   * gradable loses a stale grade.
+   * gradable loses a stale grade. `compute` reads the scores through `tx`, under a
+   * lock no score writer can hold at the same time: what is stored is what was read.
    */
-  freeze(courseId: string, grades: { studentId: string; totalPercent: number; grade: string }[]) {
+  freeze(
+    courseId: string,
+    compute: (
+      tx: Prisma.TransactionClient,
+    ) => Promise<{ studentId: string; totalPercent: number; grade: string }[]>,
+  ) {
     return prisma.$transaction(
       async (tx) => {
+        await lockCourseForFreeze(tx, courseId)
+        const grades = await compute(tx)
         const overridden = await tx.studentGrade.findMany({
           where: { student: { courseId }, overrideReason: { not: null } },
           select: { studentId: true },

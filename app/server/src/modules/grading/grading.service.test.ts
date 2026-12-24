@@ -90,7 +90,11 @@ function setup(snap: CourseSnapshot = snapshot(), frozen = 0, row: unknown = nul
   const grading = {
     countFrozen: vi.fn(async () => frozen),
     saveLadder: vi.fn(async () => {}),
-    freeze: vi.fn(async () => {}),
+    // The transaction the scores must be read through.
+    freeze: vi.fn(async (_id: string, compute: (tx: never) => Promise<unknown[]>) => {
+      const grades = await compute("tx" as never)
+      return { issued: grades.length, kept: 0, grades }
+    }),
     unfreeze: vi.fn(async () => 4),
     findGrade: vi.fn(async () => row as never),
     setGrade: vi.fn(async (_s: string, grade: string, reason: string | null) => ({
@@ -268,9 +272,10 @@ describe("saveBands", () => {
 
 describe("run (CR-11)", () => {
   it("freezes the grades of everyone who has one and counts the rest as skipped", async () => {
-    const { service, grading } = setup()
+    const { service, data, grading } = setup()
     const r = await service.run("k1")
-    expect(grading.freeze).toHaveBeenCalledWith("k1", [
+    expect(data.load).toHaveBeenCalledWith("k1", "tx")
+    expect((await grading.freeze.mock.results[0]!.value).grades).toEqual([
       { studentId: "s1", totalPercent: 85, grade: "A" },
       { studentId: "s2", totalPercent: 60, grade: "C" },
       { studentId: "s5", totalPercent: 20, grade: "F" },
