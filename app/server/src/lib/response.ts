@@ -16,6 +16,8 @@ export const NOT_ALLOWED = "คุณไม่มีสิทธิ์ทำร�
 export const NOT_FOUND = "ไม่พบข้อมูลที่ระบุ — ข้อมูลอาจถูกลบหรือคุณไม่มีสิทธิ์เข้าถึง"
 export const SERVER_FAULT = "ระบบขัดข้อง — ลองใหม่อีกครั้ง หากยังไม่หายแจ้งผู้ดูแลระบบ"
 
+export const SERVER_BUSY = "ระบบไม่ว่างชั่วคราว — รอสักครู่แล้วลองใหม่"
+
 export const ok = <T>(reply: FastifyReply, data: T, meta?: Record<string, unknown>) =>
   reply
     .status(200)
@@ -40,6 +42,13 @@ export const notFound = (reply: FastifyReply, message = NOT_FOUND) =>
 
 export const serverError = (reply: FastifyReply, message = SERVER_FAULT) =>
   reply.status(500).send({ success: false, message } satisfies ApiResponse<null>)
+
+/** A shortage that passes on its own; Retry-After says when to come back. */
+export const unavailable = (reply: FastifyReply, retryAfterSeconds: number) =>
+  reply
+    .status(503)
+    .header("retry-after", retryAfterSeconds)
+    .send({ success: false, message: SERVER_BUSY } satisfies ApiResponse<null>)
 
 export const conflict = (reply: FastifyReply, message: string) =>
   reply.status(409).send({ success: false, message } satisfies ApiResponse<null>)
