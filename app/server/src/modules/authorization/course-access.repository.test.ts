@@ -1,12 +1,9 @@
+import { Prisma } from "@prisma/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const prisma = vi.hoisted(() => ({
   course: { findFirst: vi.fn() },
-  cLO: { findUnique: vi.fn() },
-  activity: { findUnique: vi.fn() },
-  student: { findUnique: vi.fn() },
-  scoreUploadLog: { findUnique: vi.fn() },
-  behavioralObjective: { findUnique: vi.fn() },
+  $queryRaw: vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
 }))
 vi.mock("../../db/prisma.js", () => ({ prisma }))
 
@@ -33,30 +30,28 @@ describe("isVisible", () => {
   })
 })
 
-describe("courseIdOf", () => {
-  it.each([
-    ["cloId", prisma.cLO],
-    ["activityId", prisma.activity],
-    ["studentId", prisma.student],
-    ["uploadId", prisma.scoreUploadLog],
-  ] as const)("%s reads the courseId off its own table", async (param, table) => {
-    table.findUnique.mockResolvedValue({ courseId: "c9" })
-    expect(await repo.courseIdOf(param, "x")).toBe("c9")
-    expect(table.findUnique).toHaveBeenCalledWith({
-      where: { id: "x" },
-      select: { courseId: true },
-    })
-  })
+describe("scopeOf", () => {
+  const flat = () => {
+    const [strings, ...values] = prisma.$queryRaw.mock.calls[0]!
+    return Prisma.sql(strings as TemplateStringsArray, ...(values as Prisma.Sql[]))
+  }
 
-  it("an objective reaches the course through its CLO", async () => {
-    prisma.behavioralObjective.findUnique.mockResolvedValue({ clo: { courseId: "c7" } })
-    expect(await repo.courseIdOf("objectiveId", "o1")).toBe("c7")
+  it.each([
+    ["courseId", '"Course"'],
+    ["cloId", '"CLO"'],
+    ["activityId", '"Activity"'],
+    ["studentId", '"Student"'],
+    ["uploadId", '"ScoreUploadLog"'],
+    ["objectiveId", '"BehavioralObjective"'],
+  ] as const)("%s is looked up in its own table, ids bound as values", async (param, table) => {
+    prisma.$queryRaw.mockResolvedValueOnce([{ courseId: "c9", teaches: true }])
+    expect(await repo.scopeOf(param, "row-1", "u1")).toEqual({ courseId: "c9", teaches: true })
+    expect(flat().sql).toContain(`FROM ${table}`)
+    expect(flat().sql).not.toContain("row-1")
+    expect(flat().values).toEqual(["u1", "row-1"])
   })
 
   it("a row that does not exist gives null, never a guess", async () => {
-    prisma.cLO.findUnique.mockResolvedValue(null)
-    prisma.behavioralObjective.findUnique.mockResolvedValue(null)
-    expect(await repo.courseIdOf("cloId", "nope")).toBeNull()
-    expect(await repo.courseIdOf("objectiveId", "nope")).toBeNull()
+    expect(await repo.scopeOf("cloId", "nope", "u1")).toBeNull()
   })
 })

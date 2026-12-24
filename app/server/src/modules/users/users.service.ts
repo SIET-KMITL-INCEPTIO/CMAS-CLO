@@ -109,7 +109,7 @@ export class UsersService {
       }
     }
     if (user.isActive !== isActive) {
-      // Takes effect on the account's next request: authMiddleware reads the live row.
+      // Takes effect on the account's next request: the access hook reads the live row.
       await this.users.update(userId, { isActive })
       const action: AuthEventAction = isActive ? "ACTIVATE" : "SUSPEND"
       await this.events?.record(userId, actorId, action)

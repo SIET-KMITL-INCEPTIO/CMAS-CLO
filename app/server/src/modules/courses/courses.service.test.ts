@@ -4,7 +4,7 @@
  */
 import { Prisma } from "@prisma/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { BusinessRuleError, NotFoundError } from "../../lib/errors.js"
+import { BusinessRuleError, ConflictError, NotFoundError } from "../../lib/errors.js"
 import { CourseNotFoundError } from "../authorization/authorization.service.js"
 import type { CourseRepository } from "./course.repository.js"
 import { CourseService, toCourseDto } from "./courses.service.js"
@@ -336,6 +336,27 @@ describe("copyLevel", () => {
       { courseId: "a", reason: "EXISTS" },
     ])
     expect(repo.duplicate).toHaveBeenCalledTimes(1)
+  })
+
+  it("commit: a course someone else opened meanwhile is skipped, the rest still copied", async () => {
+    const duplicate = vi
+      .fn()
+      .mockRejectedValueOnce(new ConflictError("taken"))
+      .mockResolvedValueOnce({ id: "copy" })
+    const { service } = setup({
+      findTree: vi.fn(async (id: string) => row({ id, code: id.toUpperCase() })),
+      keysInYear: vi.fn(async () => new Set<string>()),
+      duplicate,
+    })
+    const input = { fromYear: 2568, toYear: 2569, courseIds: ["a", "b"] } as never
+    expect(await service.copyLevelCommit(input, instructor)).toEqual({
+      created: [{ fromCourseId: "b", courseId: "copy" }],
+      skipped: [{ courseId: "a", reason: "EXISTS" }],
+    })
+
+    // Any other failure is not a duplicate: it is not hidden as a skip.
+    duplicate.mockRejectedValueOnce(new Error("database down"))
+    await expect(service.copyLevelCommit(input, instructor)).rejects.toThrow("database down")
   })
 
   it("commit: nothing visible at all is the foreign-course 404", async () => {

@@ -44,6 +44,14 @@ export class RefreshTokenRepository {
     })
   }
 
+  /**
+   * Rows past their expiry. A revoked row is kept until then: seeing it again is
+   * how a copied token is caught (S-2). After that verifyRefreshToken refuses it first.
+   */
+  async deleteExpired(now = new Date()) {
+    return (await prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: now } } })).count
+  }
+
   /** S-2: a revoked token presented again means it was copied — end every session it led to. */
   async revokeFamily(familyId: string) {
     await prisma.refreshToken.updateMany({

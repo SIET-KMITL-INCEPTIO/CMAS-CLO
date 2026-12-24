@@ -8,7 +8,7 @@ const secret = new TextEncoder().encode(env.JWT_SECRET)
  * Token payload. Single-tenant: no institution claim, and therefore no
  * institution-switch endpoint.
  *
- * `role` is a HINT for cheap checks. authMiddleware re-reads the live User row
+ * `role` is a HINT for cheap checks. The access hook re-reads the live User row
  * on every request, so a demoted or deactivated account takes effect
  * immediately instead of waiting out the 15-minute access token (FR-03).
  */
@@ -54,7 +54,7 @@ export const signAccessToken = (payload: JwtPayload) =>
 export const signRefreshToken = (payload: JwtPayload) =>
   sign(payload, "refresh", env.JWT_REFRESH_EXPIRES_IN)
 
-/** The only verifier authMiddleware may use. */
+/** The only verifier the access hook may use. */
 export const verifyAccessToken = (token: string) => verify(token, "access")
 
 /** For the future POST /auth/refresh (S-2). Never accept its result as a login. */

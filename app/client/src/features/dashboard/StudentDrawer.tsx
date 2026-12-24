@@ -7,6 +7,7 @@ import { Drawer } from "../../components/overlay/Sheet.tsx"
 import { Chip } from "../../components/ui/Badges.tsx"
 import { n2 } from "../clos/useClos.ts"
 import type { StudentResult } from "./dashboard.types.ts"
+import { RemediationPlan } from "./RemediationPlan.tsx"
 import { useStudentResult } from "./useDashboard.ts"
 import { Loading } from "../../components/page/Loading.tsx"
 
@@ -18,7 +19,15 @@ const ACT_TH = {
   MISSING: "ยังไม่มีคะแนน",
 } as const
 
-function Result({ r }: { r: StudentResult }) {
+function Result({
+  r,
+  courseId,
+  canEdit,
+}: {
+  r: StudentResult
+  courseId: string
+  canEdit: boolean
+}) {
   const verdict =
     r.coursePassed === null ? (
       <Chip tone="nil">ยังประเมินไม่ครบ</Chip>
@@ -62,8 +71,15 @@ function Result({ r }: { r: StudentResult }) {
                   </span>
                 </div>
                 <div className="mt-0.5 line-clamp-2 text-[13px] text-dim">{c.description}</div>
-                {plan && (
-                  <div className="mt-1.5 text-[13px] text-ink2">แผนพัฒนาผู้เรียน: {plan.plan}</div>
+                {(plan || c.status === "AT_RISK") && (
+                  <RemediationPlan
+                    courseId={courseId}
+                    studentId={r.student.id}
+                    cloId={c.cloId}
+                    cloNumber={c.number}
+                    plan={plan}
+                    canEdit={canEdit}
+                  />
                 )}
               </li>
             )
@@ -115,10 +131,13 @@ function Result({ r }: { r: StudentResult }) {
 export function StudentDrawer({
   courseId,
   studentId,
+  canEdit,
   onClose,
 }: {
   courseId: string
   studentId: string | null
+  /** student.write on this course: may write the development plans (FR-117). */
+  canEdit: boolean
   onClose: () => void
 }) {
   const q = useStudentResult(courseId, studentId)
@@ -134,7 +153,9 @@ export function StudentDrawer({
       ) : q.isError ? (
         <div className="text-[14px] text-bad">{q.error.message}</div>
       ) : (
-        q.data && <Result r={q.data} />
+        q.data && (
+          <Result key={q.data.student.id} r={q.data} courseId={courseId} canEdit={canEdit} />
+        )
       )}
     </Drawer>
   )

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify"
-import { IMPORT_LIMIT } from "../students/students.route.js"
+import { importLimit } from "../../middlewares/rate-limit.js"
 import { ScoreRepository } from "./score.repository.js"
 import { ScoreController } from "./scores.controller.js"
 import { ScoreService } from "./scores.service.js"
@@ -19,7 +19,7 @@ export async function scoresRoutes(app: FastifyInstance) {
   )
   app.post(
     "/courses/:courseId/scores/import/preview",
-    { config: { access: { cap: "score.import" }, rateLimit: IMPORT_LIMIT } },
+    { config: { access: { cap: "score.import" } }, preHandler: importLimit(app) },
     c.previewImport,
   )
   app.post(

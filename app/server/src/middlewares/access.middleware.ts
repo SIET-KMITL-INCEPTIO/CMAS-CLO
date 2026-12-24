@@ -10,18 +10,21 @@
  * app.ts refuses to start if a route declares nothing, so "forgot the
  * permission check" is a boot error instead of an open endpoint. The check
  * runs as a preHandler, in the order A-7 fixes: rate limit (onRequest) →
- * authMiddleware → courseId shape → authorize() → the handler parses its body.
+ * the token → the live User row (beside the course lookup) → authorize() → the
+ * handler parses its body.
  */
 import type { FastifyReply, FastifyRequest, RouteOptions } from "fastify"
 import { z } from "zod"
 import { ForbiddenError, NotFoundError } from "../lib/errors.js"
 import { AuthEventRepository } from "../modules/users/auth-event.repository.js"
-import { authMiddleware } from "./auth.middleware.js"
+import { unauthorized } from "../lib/response.js"
+import { identify, readStanding } from "./auth.middleware.js"
 import {
   authorize,
   CourseNotFoundError,
+  findCourseScope,
   LEAF_PARAMS,
-  resolveCourseId,
+  type ScopeParam,
 } from "../modules/authorization/authorization.service.js"
 import {
   CAPABILITIES,
@@ -42,7 +45,7 @@ declare module "fastify" {
     webSessionOnly?: boolean
   }
   interface FastifyRequest {
-    /** The course a course-capability route was authorized against: from :courseId or resolved from a leaf id (A-3). */
+    /** The course a course-capability route was authorized against: from :courseId or found from a leaf id (A-3). */
     courseId?: string
   }
 }
@@ -80,22 +83,12 @@ export function assertRouteDeclaresAccess(route: RouteOptions): void {
   }
 }
 
-/** The course this request is about, or CourseNotFoundError. Malformed, missing and foreign ids all end here alike (A-13). */
-async function courseOf(params: Record<string, unknown>): Promise<string> {
-  if ("courseId" in params) {
-    const parsed = courseIdSchema.safeParse(params.courseId)
-    if (!parsed.success) throw new CourseNotFoundError()
-    return parsed.data
-  }
-  for (const param of LEAF_PARAMS) {
-    if (!(param in params)) continue
-    const parsed = courseIdSchema.safeParse(params[param])
-    if (!parsed.success) throw new CourseNotFoundError()
-    const courseId = await resolveCourseId(param, parsed.data)
-    if (!courseId) throw new CourseNotFoundError()
-    return courseId
-  }
-  throw new CourseNotFoundError()
+/** The id the course is found from: :courseId, else the first leaf param. Null when it is malformed. */
+function scopeParam(params: Record<string, unknown>): { param: ScopeParam; id: string } | null {
+  const param = ("courseId" in params ? "courseId" : LEAF_PARAMS.find((p) => p in params)) ?? null
+  if (!param) return null
+  const parsed = courseIdSchema.safeParse(params[param])
+  return parsed.success ? { param, id: parsed.data } : null
 }
 
 export async function accessHook(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -109,36 +102,50 @@ export async function accessHook(request: FastifyRequest, reply: FastifyReply): 
   }
   if (access === "public") return
 
-  await authMiddleware(request, reply)
-  if (reply.sent) return
+  const userId = await identify(request)
+  if (!userId) return void unauthorized(reply)
 
   const excelCourseId = request.excelCourseId
-  // Checked before anything is resolved, so an add-in token learns nothing
+  // Decided before anything is looked up, so an add-in token learns nothing
   // about routes it may not call: every refusal is the same 404.
-  if (
-    excelCourseId &&
+  const refused =
+    excelCourseId !== undefined &&
     (request.routeOptions.config.webSessionOnly || !excelTokenAllows(access, excelCourseId, null))
-  )
-    throw new NotFoundError()
+  const needsCourse = access !== "authenticated" && CAPABILITIES[access.cap].scope === "course"
+  const from =
+    needsCourse && !refused ? scopeParam(request.params as Record<string, unknown>) : null
+
+  // NFR-01: the User row and the course are read side by side. Nothing is
+  // decided from the course until the account has been checked, so a caller who
+  // may not sign in gets the same 401 whatever the course is.
+  const [role, scope] = await Promise.all([
+    readStanding(userId),
+    from ? findCourseScope(from.param, from.id, userId) : null,
+  ])
+  if (!role) return void unauthorized(reply)
+  request.userId = userId
+  request.userRole = role
+
+  if (refused) throw new NotFoundError()
   if (access === "authenticated") return
 
-  const courseId =
-    CAPABILITIES[access.cap].scope === "course"
-      ? await courseOf(request.params as Record<string, unknown>)
-      : null
+  // Malformed, missing and foreign ids all end alike (A-13).
+  if (needsCourse && !scope) throw new CourseNotFoundError()
+  const courseId = scope?.courseId ?? null
   if (excelCourseId && !excelTokenAllows(access, excelCourseId, courseId))
     throw new CourseNotFoundError()
 
-  // authMiddleware set both from the live User row, never from the token.
+  // ADMIN sees every course; anyone else the ones they teach (canSeeCourse, answered above).
+  const sees = async () => role === "ADMIN" || scope?.teaches === true
   try {
-    await authorize(access.cap, courseId, { userId: request.userId!, role: request.userRole! })
+    await authorize(access.cap, courseId, { userId, role }, sees)
   } catch (err) {
     // S-10 / FR-22b: a refusal leaves a trace, so the permission matrix can be audited.
     // Only the 403 is recorded; a 404 is "no such course" as far as anyone may know.
     if (err instanceof ForbiddenError) {
       const detail = `${access.cap}${courseId ? ` course=${courseId}` : ""}`
       await authEvents
-        .record(request.userId!, request.userId!, "DENY", detail)
+        .record(userId, userId, "DENY", detail)
         .catch((e: Error) => request.log.error({ err: { name: e.name } }, "could not record DENY"))
     }
     throw err
@@ -166,7 +173,7 @@ export function excelTokenAllows(
   return courseId === null || courseId === excelCourseId
 }
 
-/** Who is calling, as authMiddleware read it from the live User row. Only valid on a non-public route. */
+/** Who is calling, as the access hook read it from the live User row. Only valid on a non-public route. */
 export const callerOf = (request: FastifyRequest) => ({
   userId: request.userId!,
   role: request.userRole!,

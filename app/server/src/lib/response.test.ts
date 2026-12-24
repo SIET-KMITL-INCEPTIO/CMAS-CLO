@@ -3,7 +3,9 @@ import type { FastifyReply } from "fastify"
 import {
   BAD_INPUT,
   badRequest,
+  conflict,
   created,
+  file,
   forbidden,
   NOT_ALLOWED,
   NOT_FOUND,
@@ -13,6 +15,7 @@ import {
   serverError,
   SIGN_IN_AGAIN,
   unauthorized,
+  unprocessable,
 } from "./response.js"
 
 /**
@@ -89,5 +92,50 @@ describe("response helpers", () => {
     forbidden(reply)
 
     expect(reply.body).not.toHaveProperty("data")
+  })
+})
+
+describe("meta, conflicts and downloads", () => {
+  it.each([
+    ["ok", ok],
+    ["created", created],
+  ])("%s() carries meta when there is some", (_name, fn) => {
+    const reply = mockReply()
+    fn(reply, [], { total: 3 })
+    expect(reply.body).toEqual({ success: true, data: [], meta: { total: 3 } })
+  })
+
+  it("conflict() sends 409 with its message", () => {
+    const reply = mockReply()
+    conflict(reply, "ซ้ำ")
+    expect(reply.statusCode).toBe(409)
+    expect(reply.body).toEqual({ success: false, message: "ซ้ำ" })
+  })
+
+  it("unprocessable() sends 422, with errors only when given", () => {
+    const reply = mockReply()
+    unprocessable(reply, "ติดกฎ", ["row 1"])
+    expect(reply.statusCode).toBe(422)
+    expect(reply.body).toEqual({ success: false, message: "ติดกฎ", errors: ["row 1"] })
+    unprocessable(reply, "ติดกฎ")
+    expect(reply.body).toEqual({ success: false, message: "ติดกฎ" })
+  })
+
+  it("file() downloads with an ASCII fallback name and the real name beside it", () => {
+    const headers: Record<string, string> = {}
+    const reply = Object.assign(mockReply(), {
+      header(name: string, value: string) {
+        headers[name] = value
+        return reply
+      },
+    })
+    const buffer = Buffer.from("x")
+    file(reply, buffer, 'คะแนน "1".xlsx', "application/test")
+    expect(reply.statusCode).toBe(200)
+    expect(reply.body).toBe(buffer)
+    expect(headers).toEqual({
+      "Content-Type": "application/test",
+      "Content-Disposition": `attachment; filename="_____ _1_.xlsx"; filename*=UTF-8''${encodeURIComponent('คะแนน "1".xlsx')}`,
+    })
   })
 })

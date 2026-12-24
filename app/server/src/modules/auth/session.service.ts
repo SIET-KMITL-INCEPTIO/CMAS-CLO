@@ -2,12 +2,13 @@
  * Sessions after sign-in (D-2, S-2): the refresh token lives in an httpOnly
  * cookie and in the RefreshToken table as a hash, rotates on every use, and
  * dies on logout. The access token is not revocable — it simply runs out
- * (15 minutes), and authMiddleware re-reads the User row on every request anyway.
+ * (15 minutes), and the access hook re-reads the User row on every request anyway.
  */
 import { env } from "../../lib/env.js"
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../../lib/jwt.js"
 import type { AuthEventRepository } from "../users/auth-event.repository.js"
 import type { UserRepository } from "../users/user.repository.js"
+import { toMe, type Me } from "./auth.service.js"
 import type { RefreshTokenRepository } from "./refresh-token.repository.js"
 
 const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const
@@ -22,14 +23,14 @@ export function durationMs(value: string): number {
 export const REFRESH_TTL_MS = durationMs(env.JWT_REFRESH_EXPIRES_IN)
 
 type RefreshResult =
-  | { outcome: "ok"; userId: string; accessToken: string; refreshToken: string }
+  | { outcome: "ok"; user: Me; accessToken: string; refreshToken: string }
   // One answer for every failure: missing, forged, expired, revoked, reused, account off.
   | { outcome: "invalid" }
 
 export class SessionService {
   constructor(
     private readonly tokens: RefreshTokenRepository,
-    private readonly users: Pick<UserRepository, "findById">,
+    private readonly users: Pick<UserRepository, "findProfile">,
     private readonly events: AuthEventRepository,
   ) {}
 
@@ -62,14 +63,20 @@ export class SessionService {
 
   async refresh(presented: string | undefined): Promise<RefreshResult> {
     if (!presented) return { outcome: "invalid" }
+    let claimed: string
     try {
-      await verifyRefreshToken(presented) // S-1: a refresh token, signed by us, not expired
+      claimed = (await verifyRefreshToken(presented)).sub // S-1: a refresh token, signed by us, not expired
     } catch {
       return { outcome: "invalid" }
     }
 
-    const row = await this.tokens.findByToken(presented)
-    if (!row) return { outcome: "invalid" }
+    // NFR-01: side by side, and the account once. It is also the answer's `user`,
+    // so a reload needs no GET /auth/me and this route no second read.
+    const [row, account] = await Promise.all([
+      this.tokens.findByToken(presented),
+      this.users.findProfile(claimed),
+    ])
+    if (!row || row.userId !== claimed) return { outcome: "invalid" }
     if (row.revokedAt) {
       await this.tokens.revokeFamily(row.familyId)
       return { outcome: "invalid" }
@@ -77,20 +84,19 @@ export class SessionService {
     if (row.expiresAt <= new Date()) return { outcome: "invalid" }
 
     // NFR-19: the live row decides, not the role claim inside the token.
-    const user = await this.users.findById(row.userId)
-    if (!user || !user.isActive || user.status !== "ACTIVE") {
+    if (!account || !account.isActive || account.status !== "ACTIVE") {
       await this.tokens.revokeFamily(row.familyId)
       return { outcome: "invalid" }
     }
 
-    const payload = { sub: user.id, role: user.role }
+    const payload = { sub: account.id, role: account.role }
     const [accessToken, refreshToken] = await Promise.all([
       signAccessToken(payload),
       signRefreshToken(payload),
     ])
     const rotated = await this.tokens.rotate(
       row.id,
-      user.id,
+      account.id,
       row.familyId,
       refreshToken,
       new Date(Date.now() + REFRESH_TTL_MS),
@@ -99,7 +105,7 @@ export class SessionService {
       await this.tokens.revokeFamily(row.familyId) // lost a race with the same token: reuse
       return { outcome: "invalid" }
     }
-    return { outcome: "ok", userId: user.id, accessToken, refreshToken }
+    return { outcome: "ok", user: toMe(account), accessToken, refreshToken }
   }
 
   /** Revokes this browser's refresh token. Access tokens already issued run out on their own. */

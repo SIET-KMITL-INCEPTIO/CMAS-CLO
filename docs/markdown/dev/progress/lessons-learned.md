@@ -156,7 +156,7 @@ design system, app frame, course management, CLO/objectives, activities/matrix, 
 ### 2.8 ความปลอดภัย
 
 - Google auth ไม่ใช่ช่องทาง injection: client ส่งแค่ `idToken` server ตรวจ signature/iss/aud/exp/email_verified เอง body ผ่าน Zod, SQL ผ่าน Prisma
-- ที่ยังมี: access token เพิกถอนไม่ได้จนหมดอายุ 15 นาที, ไม่มี CSP ฝั่ง client, rate limit เก็บใน memory
+- ที่ยังมี: access token เพิกถอนไม่ได้จนหมดอายุ 15 นาที, CSP ฝั่ง client ยังเป็น report-only, rate limit เก็บใน memory
 - ไม่มี 2FA ของระบบ (ใช้ 2FA ของ Google ได้) · ผู้ใช้แก้โปรไฟล์ตัวเองไม่ได้ (F7 / issue #34)
 - การลบ `ADMIN_EMAILS` ไม่ลดสิทธิ์ ADMIN ที่มีอยู่แล้ว ต้องแก้ `role` ใน DB
 

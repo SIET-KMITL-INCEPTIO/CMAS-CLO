@@ -16,6 +16,20 @@ if (!/^https:\/\/[^/?#]+$/.test(apiOrigin)) {
   throw new Error("Set API_ORIGIN to the API server's origin, e.g. https://api.example.com")
 }
 
+// Report-only until the real site has run without a violation (see Dockerfile.prod).
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' https://accounts.google.com/gsi/client",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://accounts.google.com/gsi/",
+  "frame-src https://accounts.google.com/gsi/",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ")
+
 export const config = {
   framework: "vite",
   // "/" = call the API on this origin (src/lib/app.constants.ts).
@@ -36,6 +50,7 @@ export const config = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "X-XSS-Protection", value: "0" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        { key: "Content-Security-Policy-Report-Only", value: contentSecurityPolicy },
       ],
     },
     // API answers carry student data: Vercel's edge must never cache one.

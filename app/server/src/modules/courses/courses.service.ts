@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client"
-import { BusinessRuleError, NotFoundError } from "../../lib/errors.js"
+import { BusinessRuleError, ConflictError, NotFoundError } from "../../lib/errors.js"
 import {
   defaultBands,
   lowestPassingMin,
@@ -64,7 +64,13 @@ export class CourseService {
    */
   private async withReadiness<T extends { id: string }>(rows: T[]) {
     if (rows.length === 0) return []
-    const inputs = await this.courses.readinessInputs(rows.map((r) => r.id))
+    return this.readiness(rows, await this.courses.readinessInputs(rows.map((r) => r.id)))
+  }
+
+  private readiness<T extends { id: string }>(
+    rows: T[],
+    inputs: Awaited<ReturnType<CourseRepository["readinessInputs"]>>,
+  ) {
     return rows.map((r) => {
       const objectives = inputs.objectives.filter((o) => o.clo.courseId === r.id)
       return {
@@ -119,9 +125,12 @@ export class CourseService {
   }
 
   async get(courseId: string) {
-    const row = await this.courses.findById(courseId)
+    const [row, inputs] = await Promise.all([
+      this.courses.findById(courseId),
+      this.courses.readinessInputs([courseId]),
+    ])
     if (!row) throw new CourseNotFoundError()
-    return (await this.withReadiness([toCourseDto(row)]))[0]!
+    return this.readiness([toCourseDto(row)], inputs)[0]!
   }
 
   /**
@@ -371,12 +380,20 @@ export class CourseService {
         skipped.push({ courseId, reason: "NO_TEACHER" })
         continue
       }
-      const copy = await this.courses.duplicate(
-        tree,
-        { section: tree.section, year: input.toYear },
-        ids,
-      )
       taken.add(key)
+      let copy
+      try {
+        copy = await this.courses.duplicate(
+          tree,
+          { section: tree.section, year: input.toYear },
+          ids,
+        )
+      } catch (err) {
+        // Someone opened the same course after `taken` was read: skip it, copy the rest.
+        if (!(err instanceof ConflictError)) throw err
+        skipped.push({ courseId, reason: "EXISTS" })
+        continue
+      }
       created.push({ fromCourseId: courseId, courseId: copy.id })
     }
     // Nothing the caller can see at all: the same 404 as any foreign course.

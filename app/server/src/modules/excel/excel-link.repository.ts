@@ -41,6 +41,11 @@ export class ExcelLinkRepository {
     })
   }
 
+  /** Expired links: findLive and listLive already ignore them. */
+  async deleteExpired(now = new Date()) {
+    return (await prisma.excelLink.deleteMany({ where: { expiresAt: { lt: now } } })).count
+  }
+
   /** Only the owner's own link. False for someone else's, an unknown id or one already revoked. */
   async revoke(userId: string, id: string): Promise<boolean> {
     const updated = await prisma.excelLink.updateMany({

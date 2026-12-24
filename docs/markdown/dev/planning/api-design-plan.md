@@ -54,7 +54,7 @@ A-1…A-5 ใน [[api-design]] §1.1 ใช้ต่อ · เพิ่มอ�
 | # | กฎ | ปิดช่องอะไร |
 |---|---|---|
 | **A-6** | **หนึ่ง route หนึ่ง capability** — ทุก route ที่เปลี่ยนข้อมูลประกาศ capability จากตาราง `PERM` (17 ตัว) ตอน register และตรวจผ่านฟังก์ชันเดียว `authorize(cap, courseId, caller)` · route ที่ไม่ประกาศ = test ล้ม | SEC-1, SEC-2 · route ใหม่ที่ลืมตรวจสิทธิ์ |
-| **A-7** | **ลำดับ preHandler ตายตัว:** rate limit → `authMiddleware` → Zod params → resolve `courseId` → `authorize()` → Zod body → handler | อ่าน DB ด้วย id ที่ยังไม่ตรวจรูป · ตรวจ body ก่อนรู้ว่ามีสิทธิ์ |
+| **A-7** | **ลำดับ preHandler ตายตัว:** rate limit → ตรวจ token → Zod params → อ่านแถว `User` สดพร้อมกับหา `courseId` → `authorize()` → Zod body → handler | อ่าน DB ด้วย id ที่ยังไม่ตรวจรูป · ตรวจ body ก่อนรู้ว่ามีสิทธิ์ |
 | **A-8** | **Zod `.strict()` ทุก body** · `courseId` · `uploadedBy` · `changedBy` · `role` · `status` มาจาก URL หรือ token เท่านั้น ไม่รับจาก body | mass assignment |
 | **A-9** | **ตอบด้วย DTO ที่ `select` ชัดเจน** ไม่ส่ง model ทั้งแถว · `passwordHash` และ `googleSub` ไม่ออกจาก repository | ข้อมูลรั่วเมื่อเพิ่มคอลัมน์ทีหลัง |
 | **A-10** | **ค่าที่คำนวณได้ ไม่รับจาก client** — `totalPercent` · `grade` · `T` · attainment คำนวณที่ service เดียว (FR-88) จากคะแนนใน DB | client ส่งเกรดที่ตัวเองคิดมา |
@@ -72,7 +72,7 @@ A-1…A-5 ใน [[api-design]] §1.1 ใช้ต่อ · เพิ่มอ�
 | **S-2** | refresh token ตาม D-2: cookie `httpOnly; Secure; SameSite=Strict; Path=/api/v1/auth` · หมุนทุกครั้ง · ใช้ซ้ำ = เพิกถอนทั้งสาย | ✅ ทำแล้ว 2026-10-22 (`Secure` เฉพาะ production) |
 | **S-3** | map error ของโดเมนครบ: `CourseNotFoundError` → 404 · `P2002` → 409 · business rule → 422 · ข้อความไทยตาม NFR-10 | ✅ ทำแล้ว (P0) |
 | **S-4** | log ไม่มีข้อมูลนักศึกษา: ตั้ง `redact` ของ pino · ไม่ log body · log เฉพาะ `err.name` และ request id | ✅ ทำแล้ว (P0) · log ของ query มีแค่ SQL ไม่มีค่า |
-| **S-5** | rate limit ราย route: `/auth/*` 5 ครั้ง/15 นาที ต่อ IP · import 10 ครั้ง/นาที ต่อผู้ใช้ · ที่เหลือใช้ค่าทั้งระบบ | ✅ ทำแล้ว · `/auth/refresh` ใช้ 30 ครั้ง/15 นาที เพราะ 5 ล็อกเบราว์เซอร์ที่เปิดหลายแท็บ |
+| **S-5** | rate limit ราย route: `/auth/*` 5 ครั้ง/15 นาที ต่อ IP · import 10 ครั้ง/นาที ต่อผู้ใช้ และยังนับรวมในเพดานต่อ IP · ที่เหลือใช้ค่าทั้งระบบ | ✅ ทำแล้ว · `/auth/refresh` ใช้ 30 ครั้ง/15 นาที เพราะ 5 ล็อกเบราว์เซอร์ที่เปิดหลายแท็บ |
 | **S-6** | ไฟล์นำเข้า: รับเฉพาะ `.xlsx` ตรวจ magic bytes (ไม่เชื่อนามสกุลหรือ MIME) · 10 MB (มีแล้ว) · จำกัด 2,000 แถวและ 5 ชีต · ไม่ประมวลผลสูตร · ไม่เก็บไฟล์ลงดิสก์ | ✅ ทำแล้ว (`lib/excel.ts`, `lib/upload.ts`) |
 | **S-7** | ไฟล์ส่งออก: เซลล์ข้อความที่ขึ้นต้นด้วย `=` `+` `-` `@` ต้องถูกทำให้เป็นข้อความ (ชื่อนักศึกษาและชื่อกิจกรรมเป็นค่าที่ผู้ใช้พิมพ์) | ✅ ทำแล้ว |
 | **S-8** | **test ข้ามรายวิชาแบบตาราง:** ทุก route ที่มี `:courseId` หรือ leaf id ถูกยิงด้วยผู้สอนของวิชาอื่น ต้องได้ 404 · สร้างจากรายการ route อัตโนมัติ route ใหม่จึงถูกทดสอบเอง | ✅ ทำแล้ว · `course-scope.isolation.test.ts` ยิงทุก route ด้วยข้อมูลของตัวเอง (`CMAS_DB_TESTS=1`) |
