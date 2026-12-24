@@ -363,6 +363,12 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
+      # A build proves nginx.conf parses at most when it starts; this runs it and
+      # reads the gzip and security headers it really sends (#136).
+      - name: Check what nginx sends
+        if: matrix.image == 'client'
+        run: bash scripts/check-client-image.sh cmas-client:ci
+
       # OS packages and node_modules in the image. Fails on a CRITICAL that
       # already has a fix; the nightly run reports HIGH as well.
       - name: Scan image for vulnerabilities
