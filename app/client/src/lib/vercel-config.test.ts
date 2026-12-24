@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import dockerfile from "../../Dockerfile.prod?raw"
 
 type Rule = { source: string; destination: string }
-type VercelModule = { config: { buildCommand: string; rewrites: Rule[] } }
+type HeaderRule = { source: string; headers: { key: string; value: string }[] }
+type VercelModule = {
+  config: { buildCommand: string; rewrites: Rule[]; headers: HeaderRule[] }
+}
 
 // A variable path: vercel.mjs sits outside src and has no types.
 const CONFIG_PATH = "../../vercel.mjs"
@@ -24,6 +28,15 @@ describe("vercel.mjs", () => {
       { source: "/api/:path*", destination: "https://api.example.test/api/:path*" },
       { source: "/(.*)", destination: "/index.html" },
     ])
+  })
+
+  it("sends the same security headers as the nginx image", async () => {
+    const { config } = await load("https://api.example.test")
+    const nginx = [...dockerfile.matchAll(/^add_header (\S+) "([^"]*)" always;$/gm)].map(
+      ([, key, value]) => ({ key, value }),
+    )
+    expect(nginx.map((h) => h.key)).toContain("Content-Security-Policy-Report-Only")
+    expect(config.headers.find((h) => h.source === "/(.*)")?.headers).toEqual(nginx)
   })
 
   it.each(["", "http://api.example.test", "https://api.example.test/api/v1"])(
