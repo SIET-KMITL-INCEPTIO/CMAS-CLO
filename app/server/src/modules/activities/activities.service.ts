@@ -83,7 +83,10 @@ export class ActivityService {
    * with the room that is left, so the instructor knows what to type.
    */
   private async assertTotal(courseId: string, weight: number, exceptId?: string) {
-    const others = round2(await this.activities.otherWeights(courseId, exceptId))
+    this.checkTotal(round2(await this.activities.otherWeights(courseId, exceptId)), weight)
+  }
+
+  private checkTotal(others: number, weight: number) {
     if (others + weight > 100 + 0.005) {
       throw new BusinessRuleError(
         `กิจกรรมอื่นรวม ${others}% แล้ว — ใส่ได้ไม่เกิน ${round2(Math.max(0, 100 - others))}%`,
@@ -99,22 +102,29 @@ export class ActivityService {
   }
 
   async create(courseId: string, input: CreateActivityInput) {
-    const mode = await this.activities.weightMode(courseId)
+    // NFR-01: independent reads, one round trip together; the rules below keep their order.
+    const [mode, others, orders, method] = await Promise.all([
+      this.activities.weightMode(courseId),
+      this.activities.otherWeights(courseId),
+      this.activities.orders(courseId),
+      input.assessmentMethod
+        ? {
+            assessmentMethod: input.assessmentMethod,
+            assessmentLabel: input.assessmentLabel ?? "",
+          }
+        : this.defaultMethod(courseId, input.type, input.typeLabel),
+    ])
     if (mode === "GROUP" && input.weight !== undefined) {
       throw new BusinessRuleError("รายวิชานี้กรอกน้ำหนักรายกลุ่ม — แก้น้ำหนักที่กลุ่มแทน")
     }
     const weight = mode === "GROUP" ? 0 : (input.weight ?? 0)
-    await this.assertTotal(courseId, weight)
+    this.checkTotal(round2(others), weight)
 
-    const orders = await this.activities.orders(courseId)
     if (input.order !== undefined && orders.some((o) => o.order === input.order)) {
       throw new ConflictError("ลำดับนี้มีกิจกรรมอยู่แล้ว")
     }
     const order = input.order ?? Math.max(-1, ...orders.map((o) => o.order)) + 1
 
-    const method = input.assessmentMethod
-      ? { assessmentMethod: input.assessmentMethod, assessmentLabel: input.assessmentLabel ?? "" }
-      : await this.defaultMethod(courseId, input.type, input.typeLabel)
     const passScore = input.passScore ?? round2(input.maxScore / 2)
 
     const created = await this.activities.create({

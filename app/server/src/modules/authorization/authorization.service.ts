@@ -11,7 +11,12 @@
  */
 import { ForbiddenError } from "../../lib/errors.js"
 import { CAPABILITIES, type Capability, type Role } from "./capabilities.js"
-import { CourseAccessRepository, type LeafParam } from "./course-access.repository.js"
+import {
+  CourseAccessRepository,
+  type CourseScope,
+  type LeafParam,
+  type ScopeParam,
+} from "./course-access.repository.js"
 
 const access = new CourseAccessRepository()
 
@@ -70,11 +75,15 @@ export const LEAF_PARAMS = [
   "cloId",
   "uploadId",
 ] as const satisfies readonly LeafParam[]
-export type { LeafParam }
+export type { CourseScope, LeafParam, ScopeParam }
 
-/** The course a leaf row belongs to, or null when there is no such row. */
-export function resolveCourseId(param: LeafParam, id: string): Promise<string | null> {
-  return access.courseIdOf(param, id)
+/** The course a path id leads to and whether `userId` teaches it, or null when there is no such row. */
+export function findCourseScope(
+  param: ScopeParam,
+  id: string,
+  userId: string,
+): Promise<CourseScope | null> {
+  return access.scopeOf(param, id, userId)
 }
 
 /** Read access to one course. Kept under this name because docs and CLAUDE.md cite it. */

@@ -3,8 +3,8 @@
  *
  * Every route declares `config.access` — "public", "authenticated" or
  * { cap } from authorization/capabilities.ts — and app.ts refuses to start if
- * one does not (A-6). The access hook then runs authMiddleware (verifies the
- * token AND re-reads the live User row) and authorize(). A course capability
+ * one does not (A-6). The access hook then verifies the token,
+ * re-reads the live User row and runs authorize(). A course capability
  * reads :courseId from the path and answers 404, never 403, for a course the
  * caller cannot see — single-tenant means course scope is the only data
  * boundary left.

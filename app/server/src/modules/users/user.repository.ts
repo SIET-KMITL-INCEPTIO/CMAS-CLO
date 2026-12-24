@@ -12,6 +12,14 @@ export class UserRepository {
     return prisma.user.findUnique({ where: { id } })
   }
 
+  /** What every request checks about its caller (NFR-19): read live, never cached. */
+  findStanding(id: string) {
+    return prisma.user.findUnique({
+      where: { id },
+      select: { role: true, isActive: true, status: true },
+    })
+  }
+
   findByEmail(email: string): Promise<User | null> {
     return prisma.user.findUnique({ where: { email } })
   }

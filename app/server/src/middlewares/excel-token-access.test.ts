@@ -23,7 +23,10 @@ vi.mock("../db/prisma.js", () => ({
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     user: { findUnique: vi.fn(async () => db.user) },
-    course: { findFirst: vi.fn(async (q: { where: { id: string } }) => ({ id: q.where.id })) },
+    // The course lookup of the access hook: the last value bound is the id asked for.
+    $queryRaw: vi.fn(async (_sql: unknown, ...values: unknown[]) => [
+      { courseId: values.at(-1), teaches: true },
+    ]),
     // live-updates bumps Course.revision after every successful write.
     $executeRaw: vi.fn(async () => 1),
     authEvent: { create: vi.fn(async () => ({})) },

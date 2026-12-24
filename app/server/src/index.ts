@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js"
 import { prisma } from "./db/prisma.js"
 import { env } from "./lib/env.js"
+import { startTokenSweep } from "./modules/auth/token-sweep.js"
 
 const app = await buildApp()
 
@@ -35,6 +36,7 @@ app
     app.log.info(`Server running on port ${env.PORT}`)
     return checkDatabase()
   })
+  .then(() => startTokenSweep(app.log))
   .catch((err) => {
     app.log.error(err)
     process.exit(1)

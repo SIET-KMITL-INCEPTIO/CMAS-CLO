@@ -13,7 +13,15 @@ const live = {
   revokedAt: null as Date | null,
   expiresAt: new Date(Date.now() + 60_000),
 }
-const user = { id: "u1", role: "INSTRUCTOR", isActive: true, status: "ACTIVE" }
+const user = {
+  id: "u1",
+  email: "t@kmitl.ac.th",
+  name: "ครู",
+  role: "INSTRUCTOR",
+  isActive: true,
+  status: "ACTIVE",
+  courseAssignments: [{}, {}],
+}
 
 function setup(over: { row?: unknown; user?: unknown; rotated?: boolean } = {}) {
   const tokens = {
@@ -23,12 +31,12 @@ function setup(over: { row?: unknown; user?: unknown; rotated?: boolean } = {}) 
     rotate: vi.fn(async () => over.rotated ?? true),
   }
   const users = {
-    findById: vi.fn(async () => ("user" in over ? over.user : user) as typeof user | null),
+    findProfile: vi.fn(async () => ("user" in over ? over.user : user) as typeof user | null),
   }
   const events = { record: vi.fn(async (..._args: unknown[]) => {}) }
   const service = new SessionService(
     tokens as unknown as RefreshTokenRepository,
-    users as unknown as Pick<UserRepository, "findById">,
+    users as unknown as Pick<UserRepository, "findProfile">,
     events as unknown as AuthEventRepository,
   )
   return { service, tokens, users, events }
@@ -79,14 +87,22 @@ describe("start / registered", () => {
 
 describe("refresh", () => {
   it("rotates a good token into a new access + refresh pair for the LIVE role (NFR-19)", async () => {
-    const { service, tokens } = setup({ user: { ...user, role: "ADMIN" } })
+    const { service, tokens, users } = setup({ user: { ...user, role: "ADMIN" } })
     const r = await service.refresh(await refreshToken())
     expect(r.outcome).toBe("ok")
     if (r.outcome !== "ok") return
     await expect(verifyAccessToken(r.accessToken)).resolves.toEqual({ sub: "u1", role: "ADMIN" })
     expect(tokens.rotate).toHaveBeenCalledWith("t1", "u1", "f1", r.refreshToken, expect.any(Date))
     // The controller answers with this account's live profile, so a reload skips GET /auth/me.
-    expect(r.userId).toBe("u1")
+    expect(r.user).toEqual({
+      id: "u1",
+      email: "t@kmitl.ac.th",
+      name: "ครู",
+      role: "ADMIN",
+      status: "ACTIVE",
+      courseCount: 2,
+    })
+    expect(users.findProfile).toHaveBeenCalledTimes(1) // NFR-01: the account is read once
   })
 
   it("every failure is the same bare 'invalid' answer, and touches nothing it should not", async () => {
@@ -105,6 +121,11 @@ describe("refresh", () => {
     const unknown = setup({ row: null })
     expect(await unknown.service.refresh(good)).toEqual({ outcome: "invalid" })
     expect(unknown.tokens.revokeFamily).not.toHaveBeenCalled()
+
+    // Signed for u1, stored for someone else: never a session, for either of them.
+    const foreign = setup({ row: { ...live, userId: "other" } })
+    expect(await foreign.service.refresh(good)).toEqual({ outcome: "invalid" })
+    expect(foreign.tokens.rotate).not.toHaveBeenCalled()
 
     const expired = setup({ row: { ...live, expiresAt: new Date(Date.now() - 1) } })
     expect(await expired.service.refresh(good)).toEqual({ outcome: "invalid" })

@@ -107,8 +107,7 @@ export class AuthController {
     setRefreshCookie(reply, result.refreshToken, REFRESH_TTL_MS / 1000)
     // The account as GET /auth/me gives it, read live (NFR-19): a reload then
     // needs one round trip to start, not two (NFR-01).
-    const user = await this.service.me(result.userId)
-    return ok(reply, { accessToken: result.accessToken, user })
+    return ok(reply, { accessToken: result.accessToken, user: result.user })
   }
 
   logout = async (req: FastifyRequest, reply: FastifyReply) => {

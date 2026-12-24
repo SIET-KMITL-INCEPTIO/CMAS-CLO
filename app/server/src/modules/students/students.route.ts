@@ -1,14 +1,8 @@
-import type { FastifyInstance, FastifyRequest } from "fastify"
+import type { FastifyInstance } from "fastify"
+import { importLimit } from "../../middlewares/rate-limit.js"
 import { StudentRepository } from "./student.repository.js"
 import { StudentController } from "./students.controller.js"
 import { StudentService } from "./students.service.js"
-
-// S-5: an import parses up to 10 MB in memory — 10 a minute per signed-in user, not per IP.
-export const IMPORT_LIMIT = {
-  max: 10,
-  timeWindow: "1 minute",
-  keyGenerator: (req: FastifyRequest) => req.headers.authorization ?? req.ip,
-}
 
 // Design rows #45-#55. Mounted at the API root (collection under a course, items top level).
 export async function studentsRoutes(app: FastifyInstance) {
@@ -32,7 +26,7 @@ export async function studentsRoutes(app: FastifyInstance) {
   )
   app.post(
     "/courses/:courseId/students/import/preview",
-    { config: { access: write, rateLimit: IMPORT_LIMIT } },
+    { config: { access: write }, preHandler: importLimit(app) },
     c.previewImport,
   )
   app.post(

@@ -34,6 +34,19 @@ function toPublicUser(user: User): PublicUser {
   }
 }
 
+type Profile = NonNullable<Awaited<ReturnType<UserRepository["findProfile"]>>>
+
+/** The signed-in account as GET /auth/me and POST /auth/refresh answer it. */
+export const toMe = (user: Profile) => ({
+  id: user.id,
+  email: user.email,
+  name: user.name,
+  role: user.role,
+  status: user.status,
+  courseCount: user.courseAssignments.length,
+})
+export type Me = ReturnType<typeof toMe>
+
 type AuthUsers = Pick<
   UserRepository,
   "findByGoogleSub" | "findByEmail" | "linkGoogleSub" | "createFromGoogle" | "grantAdmin" | "update"
@@ -113,14 +126,6 @@ export class AuthService {
   /** GET /auth/me — the live row (NFR-19), not the token's claims. */
   async me(userId: string) {
     const user = await this.users.findProfile?.(userId)
-    if (!user) return null
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      status: user.status,
-      courseCount: user.courseAssignments.length,
-    }
+    return user ? toMe(user) : null
   }
 }

@@ -6,7 +6,7 @@ import { callerOf } from "../../middlewares/access.middleware.js"
 const PING_MS = 25_000
 /**
  * The server ends every stream after 10 minutes and the client reconnects with
- * its current access token, so authMiddleware re-reads the live User row
+ * its current access token, so the access hook re-reads the live User row
  * (NFR-19) at least that often: a deactivated account stops hearing events.
  */
 export const STREAM_LIFETIME_MS = 10 * 60_000

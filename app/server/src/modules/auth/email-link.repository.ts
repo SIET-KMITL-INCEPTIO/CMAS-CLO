@@ -26,6 +26,14 @@ export class EmailLinkRepository {
     ])
   }
 
+  /** Expired links, used or not: `consume` refuses them, and the resend limit looks back 60 seconds only. */
+  async deleteExpired(now = new Date()) {
+    const { count } = await prisma.emailVerificationToken.deleteMany({
+      where: { expiresAt: { lt: now } },
+    })
+    return count
+  }
+
   /**
    * Single use: the row is marked used only if it is still unused and unexpired,
    * so of two requests racing with one link only one gets the email back.
