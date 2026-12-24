@@ -21,6 +21,7 @@ import {
   UNUSED_ID,
   type Fixture,
 } from "../../test/db-fixture.js"
+import { readFilled } from "../../test/read-filled.js"
 import { hashToken } from "../auth/refresh-token.repository.js"
 import { WORKBOOK_RELEASE } from "./addin-release.js"
 import { EXCEL_TOKEN_PREFIX, LINK_TTL_MS } from "./excel.service.js"
@@ -549,6 +550,34 @@ describe.skipIf(!RUN_DB_TESTS)("Excel add-in sign-in and token (FR-73, FR-74)", 
         expect(res.statusCode).toBe(404)
         expect(res.json().message).toContain("ไฟล์กรอกคะแนน")
         expect(await prisma.excelDeviceCode.count()).toBe(before)
+      },
+    )
+
+    it.skipIf(WORKBOOK_RELEASE.sha256 === null)(
+      "holds every student and the scores as the database has them (#179)",
+      async () => {
+        const res = await call("teacherA", "GET", `/courses/${courseA}/excel-workbook`)
+        expect(res.statusCode).toBe(200)
+        expect(res.headers["cache-control"]).toBe("no-store")
+        const { form, base } = readFilled(res.rawPayload)
+        const students = await prisma.student.findMany({
+          where: { courseId: courseA },
+          orderBy: { studentCode: "asc" },
+          include: { scores: true },
+        })
+        const activities = await prisma.activity.count({ where: { courseId: courseA } })
+        expect(students.length).toBeGreaterThan(0)
+        students.forEach((s, i) => {
+          const row = 6 + i
+          expect([form[`A${row}`], base[`A${row}`]]).toEqual([s.studentCode, s.id])
+          for (let col = 0; col < activities; col++) {
+            const at = String.fromCharCode("C".charCodeAt(0) + col)
+            const score = s.scores.find((c) => c.activityId === base[`${at}4`])
+            const shown = score?.status === "EXCUSED" ? "x" : (score?.score ?? undefined)
+            expect([form[`${at}${row}`], base[`${at}${row}`]]).toEqual([shown, shown])
+          }
+        })
+        expect(base[`A${6 + students.length}`]).toBeUndefined()
       },
     )
 

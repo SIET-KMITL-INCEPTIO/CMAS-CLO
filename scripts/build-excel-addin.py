@@ -180,6 +180,33 @@ def check_content_type() -> list[str]:
     return problems
 
 
+# `text & a("name")`, with `a` a Variant holding a clsCmasMap: VBA loses the text on the
+# left, even inside CStr() (#178). Variables start in lower case here and procedures in
+# upper case, so JPath(...) and T(...) do not match.
+MAP_READ = re.compile(r'(?<![.\w])[a-z]\w*\("')
+
+
+def check_map_reads(rel: str, text: str) -> list[str]:
+    """A map's value must be read into a variable, or passed as an argument, before `&`."""
+    problems: list[str] = []
+    logical, start = "", 0
+    for n, line in enumerate(text.split("\r\n"), 1):
+        start = start or n
+        if line.lstrip().startswith("'"):
+            start = 0
+            continue
+        logical += line
+        if logical.endswith(" _"):
+            logical = logical[:-1]
+            continue
+        # Doubled quotes first, then the literals' contents, so an `&` inside a string is not one.
+        bare = re.sub(r'"[^"]*"', '""', logical.replace('""', ""))
+        if "&" in re.sub(r"&H[0-9A-F]+&?", "", bare) and MAP_READ.search(bare):
+            problems.append(f'{rel}:{start}: a map value inside an `&` chain; read it into a String first (#178)')
+        logical, start = "", 0
+    return problems
+
+
 def check_sources() -> list[str]:
     problems: list[str] = check_content_type()
     files = sorted((ADDIN / "src").glob("*.bas")) + sorted((ADDIN / "src").glob("*.cls"))
@@ -201,6 +228,7 @@ def check_sources() -> list[str]:
             problems.append(f"{rel}: duplicate module name")
         else:
             names.add(m.group(1))
+        problems += check_map_reads(rel, text)
         depth = 0
         for n, line in enumerate(text.split("\r\n"), 1):
             code = line.split("'", 1)[0] if '"' not in line else line

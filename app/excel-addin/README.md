@@ -4,7 +4,7 @@ Two-way score sync between Excel desktop (Windows and Mac) and CMAS. Plan and
 the reasons behind each choice:
 [excel-vba-sync-plan.md](../../docs/markdown/dev/planning/excel-vba-sync-plan.md).
 
-**Status: add-in 0.2.0 compiled and saved in Excel for Windows (`release/CMAS.xlam`). The score workbook 0.3.0 (same VBA, saved as `.xlsm`) compiled in Excel for Windows on 21 Nov 2026 (`release/CMAS-template.xlsm`, download on); a downloaded workbook connected itself on first open. The rest of the checklist below has not been run.** Nothing outside Excel can compile
+**Status: 0.4.0 of both the add-in (`release/CMAS.xlam`) and the score workbook (`release/CMAS-template.xlsm`), built with `scripts/build-excel-template.mjs` and run in Excel for Windows (16.0, build 20625) on 24 Dec 2026 by driving Excel from a script against a fake CMAS: rows marked ✅ below. Not run: Mac, a real download with macros blocked, and the rest of the checklist.** Nothing outside Excel can compile
 VBA. `python scripts/build-excel-addin.py check` (a CI step) catches what it
 can; the checklist at the end is what only Excel can prove.
 
@@ -39,15 +39,15 @@ confirmed. Writes from Excel appear in the score history as **แก้ใน Ex
 
 ## Two ways to ship the same VBA
 
-|                          | Add-in `CMAS.xlam`                | Score workbook `.xlsm`                                             |
-| ------------------------ | --------------------------------- | ------------------------------------------------------------------ |
-| Install                  | once per machine (Add-ins dialog) | none: download and open                                            |
-| Where                    | `/excel/link`                     | roster page → Excel → ดาวน์โหลดไฟล์กรอกคะแนน                       |
-| Course                   | picked on the web per connect     | stamped into the file (`CmasCourseId`)                             |
-| First connect            | type the 8-character code         | none: the file's one-time ticket                                   |
-| Later connects           | type the code                     | the browser opens with code and course filled in; press เชื่อมต่อ  |
-| Data                     | a new plain `.xlsx`               | the downloaded file itself                                         |
-| Blocked macros (Windows) | Unblock once                      | Unblock each downloaded file, or keep them in one Trusted Location |
+|                          | Add-in `CMAS.xlam`                | Score workbook `.xlsm`                                               |
+| ------------------------ | --------------------------------- | -------------------------------------------------------------------- |
+| Install                  | once per machine (Add-ins dialog) | none: download and open                                              |
+| Where                    | `/excel/link`                     | roster page → Excel → ดาวน์โหลดไฟล์กรอกคะแนน                         |
+| Course                   | picked on the web per connect     | stamped into the file (`CmasCourseId`)                               |
+| First connect            | type the 8-character code         | none: the file's one-time ticket                                     |
+| Later connects           | type the code                     | the browser opens with code and course filled in; press เชื่อมต่อ    |
+| Data                     | a new plain `.xlsx`               | the downloaded file itself, with the roster and scores already in it |
+| Blocked macros (Windows) | Unblock once                      | Unblock each downloaded file, or keep them in one Trusted Location   |
 
 The server stamps every workbook download (`GET /courses/:courseId/excel-workbook`,
 score.edit, web sign-in only) with custom document properties: `CmasApi`,
@@ -55,8 +55,33 @@ score.edit, web sign-in only) with custom document properties: `CmasApi`,
 the server approved for the downloader and that course: `/excel/token` turns
 it into a token once, within 10 minutes. `modCmasWorkbook.Auto_Open` does this
 when the file opens and deletes the ticket property. No token is ever written to
-the file. Don't install the add-in and open a score workbook in the same
-Excel: both would hear every edit.
+the file. The add-in never attaches to a workbook that has `CmasCourseId`, so
+it does not take over an open score workbook.
+
+### What the server writes into a download
+
+`workbook-fill.ts` replaces the cells of the template's two sheets with the
+whole roster (withdrawn students too) and the latest scores, so the file can
+be read with macros blocked or offline. `D1` says when the scores were read and
+that the file is not connected yet. Everything else, `vbaProject.bin` included,
+is copied byte for byte, and styles come from the template's sample cells.
+
+`_cmas` (very hidden) is what `AttachBook` and `RebuildMaps` read:
+
+| Cell                 | Holds                                                            |
+| -------------------- | ---------------------------------------------------------------- |
+| `B1`, `B2`           | course id, name of the visible sheet                             |
+| `B3`                 | fingerprint of the drawn sheet; empty, so the first sync redraws |
+| `B4`                 | layout version (`form-6`)                                        |
+| row 1, 2, 4 from `C` | full marks, 1 = closed, activity id                              |
+| `A6`…, `B6`…         | student id, 1 = withdrawn                                        |
+| `C6`…                | the base value of the same cell on the visible sheet             |
+
+On the first connect the VBA attaches to these cells, sends what was typed
+offline with the base value as `from`, then redraws. The coordinates and words
+exist twice, in `modCmasSync.bas` / `text/th.json` and in `workbook-fill.ts`;
+`workbook-fill.test.ts` fails when they differ. **Changing the layout means
+changing both, a new `LAYOUT`, and a new template.**
 
 ## Rules the add-in keeps
 
@@ -96,7 +121,25 @@ Excel: both would hear every edit.
 | `install/install.ps1`, `.sh` | check SHA-256, remove the download mark, copy into place                            |
 | `spike/modCmasSpike.bas`     | P0 checks; **not** part of the add-in                                               |
 
-## Build (needs Excel, Windows or Mac)
+## Build with the scripts (Windows with Excel)
+
+1. Raise the version in `src/modCmasInfo.bas`.
+2. `python scripts/build-excel-addin.py check` — must pass.
+3. `node scripts/build-excel-template.mjs OUT_DIR` — puts `src/` into the
+   released template (`scripts/build-excel-vba.mjs`; no VBA editor and no "Trust
+   access to the VBA project" needed), lets Excel compile it and draw a small
+   sample course, clears the values and keeps the styles. Writes `CMAS-raw.xlsm`
+   and `CMAS-raw.xlam`.
+4. `python scripts/build-excel-addin.py package-workbook OUT_DIR/CMAS-raw.xlsm`
+   and `python scripts/build-excel-addin.py package OUT_DIR/CMAS-raw.xlam`.
+5. Put both SHA-256 values and the version into
+   `app/server/src/modules/excel/addin-release.ts`; commit them with `release/`.
+
+**A trap in VBA (#178).** `text & a("name")`, where `a` is a Variant holding a
+`clsCmasMap`, loses the text on its left: every header read "NameName". Read the
+value into a String first. `check` refuses the form.
+
+## Build by hand (Windows or Mac)
 
 1. `python scripts/build-excel-addin.py check` — must pass.
 2. New blank workbook → `Alt+F11` (Mac: Tools → Macro → Visual Basic Editor).
@@ -117,11 +160,13 @@ Remove → **No** to export), then import. Importing over a module that is still
 there makes a second copy named `clsCmasMap1` and the like, which breaks the
 build.
 
-### Build the score workbook template
+### Build the score workbook template by hand
 
-Same modules, saved as a workbook instead of an add-in:
+A blank workbook is no longer enough: the server needs the styled score sheet
+and `_cmas`. Start from the released template instead of step 1's blank workbook
+and replace its modules:
 
-1. Steps 1–4 above in a **new blank workbook** (one sheet, nothing typed in it).
+1. Steps 3–4 above in a copy of `release/CMAS-template.xlsm`, old modules removed first.
 2. Save As → **Excel Macro-Enabled Workbook (.xlsm)** → `CMAS-raw.xlsm`.
 3. `python scripts/build-excel-addin.py package-workbook CMAS-raw.xlsm` →
    writes `release/CMAS-template.xlsm` and prints its SHA-256. It refuses an
@@ -138,21 +183,25 @@ Run on **both** Windows and Mac, record ✅ / ❌ and the Excel version. The
 server side of every row is covered by `excel.db.test.ts`; these prove the
 Excel side.
 
-| #   | Check                                                                                             | Windows | Mac |
-| --- | ------------------------------------------------------------------------------------------------- | ------- | --- |
-| S1  | Unsigned `.xlam` installed by the script loads with no macro warning; CMAS tab shows              |         |     |
-| S2  | A freshly downloaded copy **without** the script is blocked (S1 means something)                  |         |     |
-| S3  | Connect: code shown, approved at `/excel/link`, course sheet opens                                |         |     |
-| S4  | Type a score → web page shows it within ~3 s; history says แก้ใน Excel                            |         |     |
-| S5  | Change a score on the web → Excel shows it within ~12 s                                           |         |     |
-| S6  | Type `x` → web shows ยกเว้น; type `25` in a max-20 column → refused, value restored               |         |     |
-| S7  | Clear a cell → asked first; No restores the value                                                 |         |     |
-| S8  | Change the same cell on web and Excel → red cell with CMAS's value; both buttons work             |         |     |
-| S9  | Paste a block of 20 scores → all sent in one request                                              |         |     |
-| S10 | Grey cells (closed activity, withdrawn student) cannot be edited                                  |         |     |
-| S11 | Add a student on the web → Excel redraws with the new row                                         |         |     |
-| S12 | Disconnect, edit, save, close; reopen, connect → edits sent                                       |         |     |
-| S13 | Cut the link at `/excel/link` → Excel says disconnected within ~10 s (~3 s if in use); edits kept |         |     |
-| S14 | A student named `=HYPERLINK("x")` shows as text                                                   |         |     |
-| S15 | Mac: the token never appears in `ps -axww` while syncing                                          | n/a     |     |
-| S16 | After closing Excel, no `cmasx_` in the workbook, `%APPDATA%` or `~/Library`                      |         |     |
+| #   | Check                                                                                              | Windows | Mac |
+| --- | -------------------------------------------------------------------------------------------------- | ------- | --- |
+| S1  | Unsigned `.xlam` installed by the script loads with no macro warning; CMAS tab shows               |         |     |
+| S2  | A freshly downloaded copy **without** the script is blocked (S1 means something)                   |         |     |
+| S3  | Connect: code shown, approved at `/excel/link`, course sheet opens                                 |         |     |
+| S4  | Type a score → web page shows it within ~3 s; history says แก้ใน Excel                             |         |     |
+| S5  | Change a score on the web → Excel shows it within ~12 s                                            |         |     |
+| S6  | Type `x` → web shows ยกเว้น; type `25` in a max-20 column → refused, value restored                |         |     |
+| S7  | Clear a cell → asked first; No restores the value                                                  |         |     |
+| S8  | Change the same cell on web and Excel → red cell with CMAS's value; both buttons work              |         |     |
+| S9  | Paste a block of 20 scores → all sent in one request                                               |         |     |
+| S10 | Grey cells (closed activity, withdrawn student) cannot be edited                                   |         |     |
+| S11 | Add a student on the web → Excel redraws with the new row                                          |         |     |
+| S12 | Disconnect, edit, save, close; reopen, connect → edits sent                                        |         |     |
+| S13 | Cut the link at `/excel/link` → Excel says disconnected within ~10 s (~3 s if in use); edits kept  |         |     |
+| S14 | A student named `=HYPERLINK("x")` shows as text                                                    | ✅      |     |
+| S15 | Mac: the token never appears in `ps -axww` while syncing                                           | n/a     |     |
+| S17 | A downloaded workbook with macros blocked shows the roster and scores, and `D1` says not connected |         |     |
+| S18 | Connect a downloaded workbook → no duplicate rows, columns or headers, also after a second sync    | ✅      |     |
+| S19 | Edit a downloaded workbook before connecting → edits sent; a cell changed on the web turns red     | ✅      |     |
+| S20 | Add-in connects while a score workbook is open → opens its own workbook, leaves that one alone     | ✅      |     |
+| S16 | After closing Excel, no `cmasx_` in the workbook, `%APPDATA%` or `~/Library`                       |         |     |

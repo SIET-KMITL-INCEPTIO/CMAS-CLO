@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -14,8 +14,9 @@ import {
   newUserCode,
 } from "./excel.service.js"
 import { USER_CODE_ALPHABET, approveSchema, collectTokenSchema } from "./excel.validator.js"
-import { fakeXlsm } from "../../test/fake-xlsm.js"
+import { WORKBOOK_TEMPLATE } from "./addin-release.js"
 import { apiOriginOf } from "./excel.controller.js"
+import { readFilled, withSmallVba } from "../../test/read-filled.js"
 import { readCustomProperties } from "./workbook-stamp.js"
 
 const course = { id: "c1", code: "90641001", name: "วิชา", section: "01", semester: 1, year: 2569 }
@@ -37,8 +38,26 @@ function setup(code: unknown = null) {
     read: vi.fn(async (): Promise<number | null> => 7),
     label: vi.fn(async () => course as typeof course | null),
   }
-  const service = new ExcelService(codes, links, "https://cmas.test", revisions)
-  return { service, codes, links, revisions }
+  const scores = {
+    grid: vi.fn(async () => ({
+      data: {
+        course: { ...course, nameEn: null, credits: "3 (2-2-5)", instructors: ["ครู"] },
+        activities: [{ id: "a1", name: "Quiz", maxScore: 10, passScore: 5, closedAt: null }],
+        students: [
+          { id: "s1", studentCode: "001", name: "ก", status: "ENROLLED", scores: { a1: 7 } },
+        ],
+      },
+      meta: { total: 1, page: 1, perPage: 100_000, progress: {} },
+    })),
+  }
+  const service = new ExcelService(
+    codes,
+    links,
+    scores as unknown as ConstructorParameters<typeof ExcelService>[2],
+    "https://cmas.test",
+    revisions,
+  )
+  return { service, codes, links, scores, revisions }
 }
 
 const now = new Date("2026-11-19T10:00:00Z")
@@ -206,7 +225,7 @@ describe("addinFile (FR-75)", () => {
 
 describe("workbook (the score workbook, connected on open)", () => {
   const API = "https://api.cmas.test"
-  const template = fakeXlsm()
+  const template = withSmallVba(readFileSync(WORKBOOK_TEMPLATE))
   const sha = createHash("sha256").update(template).digest("hex")
   const saved = () => {
     const url = pathToFileURL(join(mkdtempSync(join(tmpdir(), "cmas-")), "t.xlsm"))
@@ -246,6 +265,24 @@ describe("workbook (the score workbook, connected on open)", () => {
     expect(collectTokenSchema.safeParse({ deviceCode }).success).toBe(true)
     expect(codes.approve).toHaveBeenCalledWith(userCode, "u1", "c1")
     expect(fileName).toBe("CMAS 90641001 Sec 01 1-2569.xlsm")
+  })
+
+  it("holds the whole roster with its scores, withdrawn students included (#179)", async () => {
+    const { service, scores } = setup()
+    const { bytes } = await service.workbook("u1", "c1", API, saved(), sha)
+    expect(scores.grid).toHaveBeenCalledExactlyOnceWith("c1", {
+      status: "ALL",
+      page: 1,
+      perPage: 100_000,
+    })
+    expect(readFilled(bytes).form["C6"]).toBe(7)
+  })
+
+  it("leaves no live ticket behind when the scores cannot be read", async () => {
+    const { service, codes, scores } = setup()
+    scores.grid.mockRejectedValueOnce(new Error("db down"))
+    await expect(service.workbook("u1", "c1", API, saved(), sha)).rejects.toThrow("db down")
+    expect(codes.create).not.toHaveBeenCalled()
   })
 
   it("hands every download its own ticket", async () => {

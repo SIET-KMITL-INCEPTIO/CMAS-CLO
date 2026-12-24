@@ -11,8 +11,8 @@
  * `version` must equal CMAS_ADDIN_VERSION in src/modCmasInfo.bas (tested).
  */
 export const ADDIN_RELEASE = {
-  version: "0.2.0",
-  sha256: "414418a6cf7ec758164dbe6d58c25abfa52dfe5c3c8e3522804bf6f1fd766aff" as string | null,
+  version: "0.4.0",
+  sha256: "4088e562571751b157a3eb5fc05dcb8ef8c8cf127f127e5a0666b6689e888afe" as string | null,
   /** Desktop only: Excel on the web cannot run VBA. */
   platforms: ["windows", "mac"] as const,
 }
@@ -32,8 +32,8 @@ export const ADDIN_MIME = "application/vnd.ms-excel.addin.macroEnabled.12"
  * is the newest VBA, which the add-in above may lag behind.
  */
 export const WORKBOOK_RELEASE = {
-  version: "0.3.0",
-  sha256: "7aa9827c9e1e8592dddefb8360143f2a7329d505cafd62591af35c2d080dd24e" as string | null,
+  version: "0.4.0",
+  sha256: "2eab0d845b54bc4abbc8b1f6813ae4c021e07122ea53892118cea0af888366c8" as string | null,
 }
 export const WORKBOOK_TEMPLATE = new URL(
   "../../../../excel-addin/release/CMAS-template.xlsm",

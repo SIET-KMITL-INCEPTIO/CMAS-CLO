@@ -6,6 +6,7 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "../../db/prisma.js"
 import { splitGroupWeights } from "../../lib/weights.js"
+import { lockCourseForScores } from "../../repositories/course-lock.js"
 import { writeCells, type CellWrite } from "../scores/score-writer.repository.js"
 
 export const ACTIVITY_SELECT = {
@@ -255,6 +256,7 @@ export class ActivityRepository {
   ) {
     return prisma.$transaction(
       async (tx) => {
+        await lockCourseForScores(tx, courseId)
         const closedAt = new Date()
         await tx.activity.update({ where: { id: activityId }, data: { closedAt } })
         const empty = await tx.student.findMany({

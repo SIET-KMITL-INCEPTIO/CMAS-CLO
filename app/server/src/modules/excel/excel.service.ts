@@ -23,6 +23,8 @@ import { env } from "../../lib/env.js"
 import { NotFoundError } from "../../lib/errors.js"
 import { ADDIN_FILE, ADDIN_RELEASE, WORKBOOK_RELEASE, WORKBOOK_TEMPLATE } from "./addin-release.js"
 import { CourseRevisionRepository } from "../../repositories/course-revision.repository.js"
+import type { ScoreService } from "../scores/scores.service.js"
+import { fillWorkbook } from "./workbook-fill.js"
 import { stampWorkbook } from "./workbook-stamp.js"
 import type { ExcelDeviceCodeRepository } from "./excel-device-code.repository.js"
 import type { ExcelLinkRepository } from "./excel-link.repository.js"
@@ -35,6 +37,8 @@ export const LINK_TTL_MS = 8 * 60 * 60_000
 /** Tells an add-in token apart from a JWT before any parsing. */
 export const EXCEL_TOKEN_PREFIX = "cmasx_"
 const CREATE_ATTEMPTS = 3
+/** The whole roster in one page: the workbook has no pages. */
+const WHOLE_ROSTER = { status: "ALL", page: 1, perPage: 100_000 } as const
 
 type Codes = Pick<
   ExcelDeviceCodeRepository,
@@ -82,6 +86,7 @@ export class ExcelService {
   constructor(
     private readonly codes: Codes,
     private readonly links: Links,
+    private readonly scores: Pick<ScoreService, "grid">,
     private readonly appUrl: string = env.CORS_ORIGIN,
     private readonly revisions: Pick<
       CourseRevisionRepository,
@@ -118,7 +123,8 @@ export class ExcelService {
   }
 
   /**
-   * The score workbook for one course, ready to open. Its one-time ticket is a
+   * The score workbook for one course, ready to open: the roster and the latest
+   * scores are already in it, readable without connecting. Its one-time ticket is a
    * device code approved here for the caller and this course, so the file's
    * VBA collects a token with it through /excel/token like any device code:
    * single use, dead after DEVICE_CODE_TTL_MS. A file opened later, or a second
@@ -138,13 +144,16 @@ export class ExcelService {
     const bytes = await verifiedFile(template, expected, missing)
     const course = await this.revisions.label(courseId)
     if (!course) throw new NotFoundError()
+    // Before the ticket: a file that cannot be filled must not leave a live code behind.
+    const { data } = await this.scores.grid(courseId, WHOLE_ROSTER)
+    const filled = fillWorkbook(bytes, courseId, data)
 
     const { deviceCode, userCode } = await this.newCode()
     if (!(await this.codes.approve(userCode, userId, courseId))) throw missing
 
     const label = `${course.code} ${course.name} Sec ${course.section}`
     return {
-      bytes: stampWorkbook(bytes, {
+      bytes: stampWorkbook(filled, {
         CmasApi: apiOrigin,
         CmasCourseId: courseId,
         CmasCourseLabel: label,

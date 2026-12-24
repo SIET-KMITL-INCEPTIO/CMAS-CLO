@@ -78,7 +78,7 @@ export class ExcelController {
       authorizedCourseId(req),
       apiOriginOf(req.host),
     )
-    // It carries a live one-time ticket: no proxy or browser may keep a copy.
+    // It carries student names, scores and a live one-time ticket: no proxy or browser may keep a copy.
     reply.header("Cache-Control", "no-store")
     return file(reply, bytes, fileName, WORKBOOK_MIME)
   }

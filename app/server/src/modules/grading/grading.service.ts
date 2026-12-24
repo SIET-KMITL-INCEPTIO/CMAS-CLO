@@ -129,20 +129,18 @@ export class GradingService {
 
   /** Design #67 · CR-11: compute once, store the letters. */
   async run(courseId: string) {
-    const snap = await this.data.load(courseId)
-    const { a, g } = this.compute(snap)
-    if (g.refusals.length) throw new BusinessRuleError(g.refusals.join(" · "))
-    const grades = [...g.grades].map(([studentId, x]) => ({
-      studentId,
-      totalPercent: x.totalPercent,
-      grade: x.grade,
-    }))
-    await this.grading.freeze(courseId, grades)
-    return {
-      frozenAt: new Date(),
-      issued: grades.length,
-      skipped: a.enrolled.length - grades.length,
-    }
+    let skipped = 0
+    const { issued } = await this.grading.freeze(courseId, async (tx) => {
+      const { a, g } = this.compute(await this.data.load(courseId, tx))
+      if (g.refusals.length) throw new BusinessRuleError(g.refusals.join(" · "))
+      skipped = a.enrolled.length - g.grades.size
+      return [...g.grades].map(([studentId, x]) => ({
+        studentId,
+        totalPercent: x.totalPercent,
+        grade: x.grade,
+      }))
+    })
+    return { frozenAt: new Date(), issued, skipped }
   }
 
   /** Design #68. Overrides go too, which is why it needs confirm. */
