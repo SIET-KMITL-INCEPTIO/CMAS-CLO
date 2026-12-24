@@ -1,0 +1,65 @@
+# CMAS on the faculty server: nginx (the web app, and /api/ passed on) + the API.
+# The database stays on Supabase. Guide: docs/markdown/dev/architecture/deploy-faculty.md
+#
+#   cp .env.example .env    then fill it in
+#   docker compose up -d --build
+name: cmas
+
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: app/server/Dockerfile.prod
+    image: cmas-server:local
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+    # No published port: only the web container talks to it.
+    expose: ["3001"]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    init: true
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  web:
+    build:
+      context: ../..
+      dockerfile: app/client/Dockerfile.prod
+      args:
+        VITE_API_URL: /
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID in .env}
+    image: cmas-web:local
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8080}:5173"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  # Run by hand, never by `up`: docker compose run --rm --build migrate
+  migrate:
+    profiles: [tools]
+    build:
+      context: ../..
+      dockerfile: app/server/Dockerfile.prod
+      target: builder
+    image: cmas-migrate:local
+    env_file: .env
+    command: npx prisma migrate deploy --schema=database/schema.prisma
