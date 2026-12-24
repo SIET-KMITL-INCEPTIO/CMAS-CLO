@@ -25,6 +25,7 @@ import {
   useSetObjectiveWeights,
 } from "./useClos.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 const TITLE = "จุดประสงค์เชิงพฤติกรรม"
 
@@ -146,7 +147,7 @@ export default function Objectives() {
                   )}
                 </div>
               </div>
-              <div className="scroll-x">
+              <ScrollX label="ตารางจุดประสงค์">
                 <table className="dt">
                   <thead>
                     <tr>
@@ -249,7 +250,7 @@ export default function Objectives() {
                     )}
                   </tbody>
                 </table>
-              </div>
+              </ScrollX>
             </section>
           )
         })}

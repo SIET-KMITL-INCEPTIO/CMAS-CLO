@@ -15,6 +15,7 @@ import {
 import { ChartHead, Hollow } from "../../components/page/Blocks.tsx"
 import { Chip } from "../../components/ui/Badges.tsx"
 import { TONE } from "../../components/ui/tone.ts"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import { n2 } from "../clos/useClos.ts"
 import type { Attainment, CloAttainment } from "../dashboard/dashboard.types.ts"
 import { ChartTip } from "./ChartParts.tsx"
@@ -164,7 +165,7 @@ export function CloAttainmentCard({
               </ResponsiveContainer>
             )}
           </div>
-          <div className="scroll-x min-w-0">
+          <ScrollX label="ตารางผู้ผ่านราย CLO" className="min-w-0">
             <table className="dt">
               <thead>
                 <tr>
@@ -201,7 +202,7 @@ export function CloAttainmentCard({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         </div>
       )}
     </div>

@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
+/** A box with a height limit (the import preview). `overflow: hidden` clips, it does not scroll. */
+const scrollsDown = (el: HTMLElement) =>
+  el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === "auto"
+
 /**
  * A wide table or chart that scrolls sideways inside its own box. When it does
  * overflow it can be focused, so the arrow keys scroll it too (WCAG 2.1.1);
@@ -20,7 +24,7 @@ export function ScrollX({
   useEffect(() => {
     const el = ref.current
     if (!el || !("ResizeObserver" in globalThis)) return
-    const measure = () => setOverflows(el.scrollWidth > el.clientWidth)
+    const measure = () => setOverflows(el.scrollWidth > el.clientWidth || scrollsDown(el))
     const seen = new ResizeObserver(measure)
     seen.observe(el)
     // The content can grow without the box changing: a longer name, one more column.

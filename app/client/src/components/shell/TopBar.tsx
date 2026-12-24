@@ -105,7 +105,7 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
       <span className="hidden text-[15px] text-white/95 sm:inline">CMAS</span>
       <button type="button" className="cmdsearch" onClick={() => setPaletteOpen(true)}>
         <span>ค้นหารายวิชา หรือหน้าจอ</span>
-        <span className="ml-auto opacity-70">
+        <span className="ml-auto">
           <kbd>Ctrl</kbd> <kbd>K</kbd>
         </span>
       </button>

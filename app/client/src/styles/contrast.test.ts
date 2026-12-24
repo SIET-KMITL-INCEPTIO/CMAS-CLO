@@ -67,6 +67,10 @@ const BADGES: [string, string][] = [
   ["on-danger", "danger"],
   ["on-danger", "danger-hover"],
   ["chip-ink", "chip"],
+  ["nil", "nilBg"],
+  ["ink-soft", "sel-bg"],
+  ["ink-soft", "tint"],
+  ["popover-ink", "popover"],
 ]
 
 type Pair = { theme: "light" | "dark"; fg: string; bg: string }

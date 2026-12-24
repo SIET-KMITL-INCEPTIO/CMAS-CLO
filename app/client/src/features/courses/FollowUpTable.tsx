@@ -1,6 +1,7 @@
 import { Band, Hollow } from "../../components/page/Blocks.tsx"
 import { Chip } from "../../components/ui/Badges.tsx"
 import { TONE } from "../../components/ui/tone.ts"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import { n2 } from "../clos/useClos.ts"
 import type { AtRiskRow } from "../dashboard/dashboard.types.ts"
 import { LEVEL, why } from "./overviewView.ts"
@@ -34,7 +35,7 @@ export function FollowUpTable({
       ) : rows.length === 0 ? (
         <Hollow ok>ไม่มีนักศึกษาที่ต่ำกว่าเกณฑ์ใด และทุกคนมีคะแนนครบ</Hollow>
       ) : (
-        <div className="scroll-x">
+        <ScrollX label="ตารางนักศึกษาที่ต้องติดตาม">
           <table className="dt">
             <thead>
               <tr>
@@ -84,7 +85,7 @@ export function FollowUpTable({
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
     </div>
   )

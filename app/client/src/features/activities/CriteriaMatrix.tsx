@@ -10,6 +10,7 @@ import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { Tip } from "../../components/page/PageHeader.tsx"
 import { TONE } from "../../components/ui/tone.ts"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import type { Clo } from "../clos/clo.types.ts"
 import { n2, near100 } from "../clos/useClos.ts"
 import type { Activity, Criteria, CriteriaMeta } from "./activity.types.ts"
@@ -164,7 +165,7 @@ export function CriteriaMatrix({
           }
         />
       </div>
-      <div className="card scroll-x">
+      <ScrollX label="ตารางตรวจการเชื่อม" className="card">
         <table className="dt">
           <thead>
             <tr>
@@ -276,7 +277,7 @@ export function CriteriaMatrix({
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollX>
       {!weightsComplete && null}
     </>
   )

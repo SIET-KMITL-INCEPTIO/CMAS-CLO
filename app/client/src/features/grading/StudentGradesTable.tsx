@@ -1,4 +1,5 @@
 import { Chip } from "../../components/ui/Badges.tsx"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import { n2 } from "../clos/useClos.ts"
 import type { Grading, GradingStudent } from "./grading.types.ts"
 import { isStale } from "./gradingView.ts"
@@ -25,7 +26,7 @@ export function StudentGradesTable({
   const norm = g.gradeMethod === "NORM_REFERENCED"
   const pf = g.gradeScale === "PASS_FAIL"
   return (
-    <div className="card scroll-x overflow-hidden">
+    <ScrollX label="ตารางเกรดรายบุคคล" className="card overflow-hidden">
       <div className="hair px-4 py-3 text-[14px] text-ink2">
         เกรดรายบุคคล{pf ? " · แสดง S/U เท่านั้น" : ""}
       </div>
@@ -106,6 +107,6 @@ export function StudentGradesTable({
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollX>
   )
 }

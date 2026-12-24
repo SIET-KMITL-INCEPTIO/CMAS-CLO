@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Chip } from "../../components/ui/Badges.tsx"
 import { ApiError } from "../../lib/apiClient.ts"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import { studentsApi } from "../students/students.api.ts"
 import { useCommitRosterImport } from "../students/useStudents.ts"
 import { scoresApi } from "./scores.api.ts"
@@ -176,7 +177,7 @@ export function ImportExcel({
               {n}
             </div>
           ))}
-          <div className="scroll-x max-h-[40vh] overflow-y-auto">
+          <ScrollX label="ผลตรวจไฟล์รายแถว" className="max-h-[40vh] overflow-y-auto">
             <table className="dt">
               <thead>
                 <tr>
@@ -206,7 +207,7 @@ export function ImportExcel({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         </div>
       )}
     </Modal>
