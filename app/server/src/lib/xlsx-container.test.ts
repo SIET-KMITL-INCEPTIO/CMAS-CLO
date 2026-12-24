@@ -13,6 +13,10 @@ type Entry = {
   flags?: number
   /** Bytes to store as the entry's data instead of compressing `data`. */
   raw?: Buffer
+  /** Extra field bytes in the local header and in the directory, and a directory comment. */
+  localExtra?: number
+  extra?: number
+  comment?: number
 }
 
 /** A minimal ZIP writer, so each case can build exactly the archive it needs. */
@@ -32,7 +36,9 @@ function zip(entries: Entry[]): Buffer {
     local.writeUInt32LE(body.length, 18)
     local.writeUInt32LE(e.data.length, 22)
     local.writeUInt16LE(name.length, 26)
-    locals.push(local, name, body)
+    const localExtra = Buffer.alloc(e.localExtra ?? 0)
+    local.writeUInt16LE(localExtra.length, 28)
+    locals.push(local, name, localExtra, body)
 
     const central = Buffer.alloc(46)
     central.writeUInt32LE(0x02014b50, 0)
@@ -44,9 +50,13 @@ function zip(entries: Entry[]): Buffer {
     central.writeUInt32LE(e.data.length, 24)
     central.writeUInt16LE(name.length, 28)
     central.writeUInt32LE(offset, 42)
-    centrals.push(central, name)
+    const extra = Buffer.alloc(e.extra ?? 0)
+    const comment = Buffer.alloc(e.comment ?? 0)
+    central.writeUInt16LE(extra.length, 30)
+    central.writeUInt16LE(comment.length, 32)
+    centrals.push(central, name, extra, comment)
 
-    offset += local.length + name.length + body.length
+    offset += local.length + name.length + localExtra.length + body.length
   }
   const cd = Buffer.concat(centrals)
   const eocd = Buffer.alloc(22)
@@ -215,5 +225,88 @@ describe("readTable refuses what the container check refuses", () => {
 
   it("still reads a plain workbook", () => {
     expect(readTable(workbook()).rows).toHaveLength(1)
+  })
+})
+
+describe("inspectXlsxContainer — limits and layout", () => {
+  const workbookXml = { name: "xl/workbook.xml", data: Buffer.from("<workbook/>") }
+  const part = (name: string, size = 1, method = 8) => ({ name, data: Buffer.alloc(size), method })
+  const tooLarge = { ok: false, problem: "too-large" }
+  const unreadable = { ok: false, problem: "unreadable" }
+
+  it.each([0, 8])("allows exactly the byte budget and not one more (method %i)", (method) => {
+    const buf = zip([{ ...workbookXml, method }, part("a", 100, method), part("b", 50, method)])
+    const total = workbookXml.data.length + 150
+    const limits = (maxUncompressedBytes: number) => ({ maxEntries: 10, maxUncompressedBytes })
+    expect(inspectXlsxContainer(buf, limits(total))).toEqual({ ok: true })
+    expect(inspectXlsxContainer(buf, limits(total - 1))).toEqual(tooLarge)
+  })
+
+  it("allows exactly the entry limit", () => {
+    const buf = zip([workbookXml, part("a")])
+    expect(inspectXlsxContainer(buf, { maxEntries: 2, maxUncompressedBytes: 1000 })).toEqual({
+      ok: true,
+    })
+  })
+
+  it("allows 500 entries by default and no more", () => {
+    const many = (n: number) =>
+      zip([workbookXml, ...Array.from({ length: n - 1 }, (_, i) => part(`f${i}`))])
+    expect(inspectXlsxContainer(many(500))).toEqual({ ok: true })
+    expect(inspectXlsxContainer(many(501))).toEqual(tooLarge)
+  })
+
+  it("walks past extra fields and comments", () => {
+    const buf = zip([
+      { ...workbookXml, localExtra: 7, extra: 9, comment: 5 },
+      { ...part("a", 20), localExtra: 3 },
+      part("b"),
+    ])
+    expect(inspectXlsxContainer(buf)).toEqual({ ok: true })
+  })
+
+  it("finds the directory behind a trailing archive comment", () => {
+    const comment = Buffer.from("made by a test")
+    const buf = Buffer.concat([zip([workbookXml]), comment])
+    buf.writeUInt16LE(comment.length, buf.length - comment.length - 2)
+    expect(inspectXlsxContainer(buf)).toEqual({ ok: true })
+  })
+
+  it("reads an empty archive, which is just not a workbook", () => {
+    expect(inspectXlsxContainer(zip([]))).toEqual({ ok: false, problem: "not-xlsx" })
+  })
+
+  it("refuses the ZIP64 entry count as unreadable, not merely too large", () => {
+    const buf = zip([workbookXml])
+    buf.writeUInt16LE(0xffff, buf.length - 22 + 10)
+    expect(inspectXlsxContainer(buf)).toEqual(unreadable)
+  })
+
+  it("refuses a directory whose name runs past the end of the file", () => {
+    const buf = zip([workbookXml])
+    const cdOffset = buf.readUInt32LE(buf.length - 22 + 16)
+    buf.writeUInt16LE(0xfff0, cdOffset + 28)
+    expect(inspectXlsxContainer(buf)).toEqual(unreadable)
+  })
+
+  it.each(["vbaProject.bin", "xl/VBAPROJECT.BIN"])("treats %s as a macro part", (name) => {
+    expect(inspectXlsxContainer(zip([workbookXml, part(name)]))).toEqual({
+      ok: false,
+      problem: "macro",
+    })
+  })
+
+  it.each(["xl/myvbaProject.bin", "xl/vbaProject.bin.txt"])(
+    "does not mistake %s for one",
+    (name) => {
+      expect(inspectXlsxContainer(zip([workbookXml, part(name)]))).toEqual({ ok: true })
+    },
+  )
+})
+
+describe("readTable on a ZIP that only looks like a workbook", () => {
+  it("answers 400, not a crash, when SheetJS cannot parse it", () => {
+    const hollow = zip([{ name: "xl/workbook.xml", data: Buffer.from("<workbook/>") }])
+    expect(() => readTable(hollow)).toThrow("อ่านไฟล์ Excel ไม่ได้")
   })
 })

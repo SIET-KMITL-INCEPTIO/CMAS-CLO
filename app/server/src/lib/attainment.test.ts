@@ -330,3 +330,194 @@ describe("G2 — per activity and the distribution", () => {
     expect(bins.reduce((t, b) => t + b.count, 0)).toBe(1)
   })
 })
+
+const scored = (studentId: string, activityId: string, score: number) =>
+  ({ studentId, activityId, score, status: "SCORED" }) as const
+const both = (studentId: string, a1: number, a2: number) => [
+  scored(studentId, "a1", a1),
+  scored(studentId, "a2", a2),
+]
+
+describe("boundaries: a mark met exactly is met", () => {
+  it("passes the CLO and the course at exactly the pass mark", () => {
+    const d = course(both("s1", 6, 30)) // 60% everywhere
+    d.course.passCriteria = 60
+    const r = analyse(d).results[0]!
+    expect(r.clos.get("c1")!.status).toBe("PASS")
+    expect(r.coursePassed).toBe(true)
+  })
+
+  it("does not predict a failure when blanks at 0 land exactly on the pass mark", () => {
+    const d = course([scored("s1", "a2", 30)]) // blank as 0 = 0.6 x 70 = 42%
+    d.course.passCriteria = 42
+    d.course.cloPassMark = 42
+    expect(analyse(d).results[0]).toMatchObject({ passNow: true, atRiskIfZero: null })
+  })
+
+  it("counts an activity score on its pass mark as a pass", () => {
+    const d = course([scored("s1", "a1", 6)])
+    const [a1] = activityStats(d, analyse(d), new Map([["a1", 60]]))
+    expect(a1).toMatchObject({ passCount: 1, failCount: 0 })
+  })
+
+  it("achieves a CLO when attainment equals the class target", () => {
+    const d = course([...both("s1", 10, 50), ...both("s2", 0, 0)])
+    d.clos[0]!.classTarget = 50
+    const [c] = cloAttainment(d, analyse(d))
+    expect(c).toMatchObject({ attainment: 50, target: 50, status: "ACHIEVED", atRiskCount: 1 })
+    d.clos[0]!.classTarget = 51
+    expect(cloAttainment(d, analyse(d))[0]!.status).toBe("NOT_ACHIEVED")
+  })
+
+  it("grades a PASS_FAIL total on the pass mark as S", () => {
+    const d = course(both("s1", 6, 30))
+    d.course.gradeScale = "PASS_FAIL"
+    d.course.passCriteria = 60
+    expect(computeGrades(d, analyse(d), []).grades.get("s1")!.grade).toBe("S")
+  })
+
+  it("gives a band its own minimum, whatever order and however floats round", () => {
+    const bands = [...LADDER].reverse()
+    expect(bandFor(bands, 70)).toBe("B")
+    expect(bandFor(bands, 69.9999999999)).toBe("B")
+    expect(bandFor(bands, 99)).toBe("A")
+    expect(bandFor(bands, -1)).toBeNull()
+  })
+})
+
+describe("weight-0 activities (CR-05)", () => {
+  const d = course([scored("s1", "a1", 10)], {
+    activities: [
+      { id: "a1", name: "A1", weight: 100, maxScore: 10 },
+      { id: "a2", name: "A2", weight: 0, maxScore: 50 },
+    ],
+    cells: [
+      { activityId: "a1", objectiveId: "o1", weight: 100 },
+      { activityId: "a2", objectiveId: "o1", weight: 30 },
+    ],
+  })
+
+  it("neither make a score provisional nor block the course", () => {
+    const a = analyse(d)
+    expect(a.blockers).toEqual([])
+    expect(a.results[0]).toMatchObject({ complete: true, missing: 0 })
+    expect(a.results[0]!.clos.get("c1")).toMatchObject({ score: 100, provisional: false })
+    expect(a.counted.map((x) => x.id)).toEqual(["a1"])
+  })
+
+  it("leave a CLO unevaluated when nothing else measures it, even with blanks as 0", () => {
+    const only = course([scored("s1", "a2", 50)], {
+      activities: d.activities,
+      cells: [{ activityId: "a2", objectiveId: "o1", weight: 100 }],
+    })
+    only.cells.push({ activityId: "a1", objectiveId: "other", weight: 100 })
+    expect(analyse(only).results[0]!.clos.get("c1")!.status).toBe("NOT_EVALUATED")
+  })
+})
+
+describe("attainment counts", () => {
+  it("counts the provisional students", () => {
+    const d = course([...both("s1", 10, 50), scored("s2", "a1", 10)])
+    expect(cloAttainment(d, analyse(d))[0]).toMatchObject({ provisionalCount: 1, passedCount: 2 })
+  })
+
+  it("is not evaluated, not 0, before anyone has a score", () => {
+    const d = course([])
+    expect(cloAttainment(d, analyse(d))[0]).toMatchObject({
+      attainment: null,
+      status: "NOT_EVALUATED",
+    })
+  })
+})
+
+describe("blockers (FR-84) name what to fix", () => {
+  it("is empty for a complete set-up", () => {
+    expect(blockers(course([]))).toEqual([])
+  })
+
+  it("lists an empty course", () => {
+    const empty = course([], { activities: [], clos: [], objectives: [], cells: [] })
+    expect(blockers(empty)).toEqual(["ยังไม่มีกิจกรรม", "ยังไม่มี CLO"])
+  })
+
+  it("names the activity whose objective links are not 100%", () => {
+    const d = course([])
+    d.cells[0]!.weight = 40
+    expect(blockers(d)).toEqual(["A1: ผูกจุดประสงค์รวม 40% ยังไม่เป็น 100%"])
+  })
+
+  it("names the CLO without objectives or with weights off 100", () => {
+    const d = course([])
+    d.clos.push({ id: "c2", number: 2, description: "", classTarget: null })
+    d.objectives[0]!.weight = 80
+    expect(blockers(d)).toEqual([
+      "CLO 1: น้ำหนักจุดประสงค์รวมยังไม่เป็น 100%",
+      "CLO 2: ยังไม่มีจุดประสงค์",
+    ])
+  })
+})
+
+describe("distribution bins", () => {
+  it("labels ten bins of ten and puts each total in its own", () => {
+    const d = course(both("s1", 10, 40)) // 86%
+    const bins = distribution(analyse(d))
+    expect(bins.map((b) => [b.from, b.to])).toEqual(
+      Array.from({ length: 10 }, (_, i) => [i * 10, i * 10 + 10]),
+    )
+    expect(bins.map((b) => b.count)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 0])
+  })
+})
+
+describe("grading refusals and warnings (CR-10)", () => {
+  /** `n` students with totals that differ, on the given method. */
+  function cohort(n: number, method: CourseData["course"]["gradeMethod"]) {
+    const ids = Array.from({ length: n }, (_, i) => `s${i}`)
+    const d = course(
+      ids.flatMap((id, i) => both(id, i % 11, i)),
+      {
+        students: ids.map((id) => ({ id, studentCode: id, name: id, status: "ENROLLED" })),
+      },
+    )
+    d.course.gradeMethod = method
+    return computeGrades(d, analyse(d), LADDER)
+  }
+  const small = "น้อยกว่า 30"
+
+  it("grades two on a curve with a small-sample warning only", () => {
+    const g = cohort(2, "NORM_REFERENCED")
+    expect(g.refusals).toEqual([])
+    expect(g.warnings).toHaveLength(1)
+    expect(g.warnings[0]).toContain(small)
+  })
+
+  it("stops warning at 30 students", () => {
+    expect(cohort(29, "NORM_REFERENCED").warnings[0]).toContain(small)
+    expect(cohort(30, "NORM_REFERENCED").warnings).toEqual([])
+  })
+
+  it("refuses a curve of one, without also calling it SD = 0 or small", () => {
+    const g = cohort(1, "NORM_REFERENCED")
+    expect(g.refusals).toEqual(["ตัดเกรดอิงกลุ่มต้องมีนักศึกษาที่คะแนนครบอย่างน้อย 2 คน"])
+    expect(g.warnings).toEqual([])
+    expect(g.grades.size).toBe(0)
+  })
+
+  it("has none of the curve's limits when criterion-referenced", () => {
+    const g = cohort(1, "CRITERION_REFERENCED")
+    expect(g).toMatchObject({ refusals: [], warnings: [], stats: { n: 1, mean: 0, sd: 0 } })
+    expect(g.grades.get("s0")).toEqual({ totalPercent: 0, grade: "F", t: null })
+  })
+
+  it("has no statistics for nobody", () => {
+    const d = course([])
+    expect(computeGrades(d, analyse(d), LADDER).stats).toEqual({ n: 0, mean: null, sd: null })
+  })
+
+  it("refuses weights off 100, and leaves out a student no band covers", () => {
+    const d = course(both("s1", 1, 1))
+    d.activities[1]!.weight = 60
+    const g = computeGrades(d, analyse(d), [{ grade: "A", minValue: 80 }])
+    expect(g.refusals).toEqual(["สัดส่วนกิจกรรมรวม 90% ต้องเป็น 100% ก่อนตัดเกรด"])
+    expect(g.grades.size).toBe(0)
+  })
+})

@@ -17,7 +17,7 @@
 import { inflateRawSync } from "node:zlib"
 
 export type ContainerLimits = {
-  /** Entries in the archive. A plain workbook has about 10â€“30. */
+  /** Entries in the archive. A plain workbook has about 10–30. */
   maxEntries: number
   /** Total bytes after inflating every entry. */
   maxUncompressedBytes: number
