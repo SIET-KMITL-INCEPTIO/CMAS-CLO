@@ -71,7 +71,7 @@
 
 - `PUT /courses/:courseId/scores` รับ `source` ได้แค่ `MANUAL · PASTE · FILL · FILL_UNDO · UNDO` ([`scores.validator.ts`](../../../../app/server/src/modules/scores/scores.validator.ts)) ไม่มี `IMPORT`
   ทางที่ใช้โค้ดเดิมมากที่สุดคือให้ไคลเอนต์ส่งไฟล์ไป `POST …/scores/import/preview` แล้ว `…/import/commit` เอง ซึ่งได้ตัวตรวจ ประวัติ (`ScoreChange.source = IMPORT`) และ `ScoreUploadLog` ครบ
-- `preview` จำกัด **10 ครั้งต่อนาทีต่อผู้ใช้** (`IMPORT_LIMIT` ใน [`students.route.ts`](../../../../app/server/src/modules/students/students.route.ts)) · AutoSave บันทึกถี่ จึงต้องหน่วงฝั่งไคลเอนต์ไม่ให้ส่งเกินหนึ่งครั้งทุก ~10 วินาที
+- `preview` จำกัด **10 ครั้งต่อนาทีต่อผู้ใช้** (`importLimit` ใน [`rate-limit.ts`](../../../../app/server/src/middlewares/rate-limit.ts)) · AutoSave บันทึกถี่ จึงต้องหน่วงฝั่งไคลเอนต์ไม่ให้ส่งเกินหนึ่งครั้งทุก ~10 วินาที
 - ผลตรวจไฟล์เก็บในหน่วยความจำของเซิร์ฟเวอร์ 15 นาที ([`preview-store.ts`](../../../../app/server/src/lib/preview-store.ts)) · ใช้ได้กับเซิร์ฟเวอร์ตัวเดียว
 - ไฟล์จำกัด 10 MB, 5 แผ่นงาน, 2,000 แถว และไฟล์ที่มีสูตรถูกปฏิเสธ ([`excel.ts`](../../../../app/server/src/lib/excel.ts)) · ไฟล์ส่งออกของต้นแบบมีสูตร `SUM` ในคอลัมน์คะแนนรวม **ต้องเอาออก** ก่อนใช้กับแอปจริง หรือให้เซิร์ฟเวอร์ยอมสูตรในคอลัมน์ที่ไม่ได้นำเข้า
 - access token หมดอายุ 15 นาที — ตัวตรวจต้องหยุดหรือขอโทเคนใหม่เมื่อได้ 401

@@ -691,20 +691,18 @@ Request
 
 ```typescript
 import type { FastifyInstance } from "fastify"
-import { authMiddleware } from "../../middlewares/auth.middleware.js"
-import { rbac } from "../../middlewares/rbac.middleware.js"
-import { prisma } from "../../db/prisma.js"
 import { CloController } from "./clos.controller.js"
 import { CloService } from "./clos.service.js"
 import { CloRepository } from "./clo.repository.js"
 
 export async function closRoutes(app: FastifyInstance) {
-  const ctrl = new CloController(new CloService(new CloRepository(prisma)))
+  const c = new CloController(new CloService(new CloRepository()))
+  const view = { cap: "course.view" } as const
+  const write = { cap: "clo.write" } as const
 
-  app.addHook("preHandler", authMiddleware)
-  app.get("/", ctrl.list)
-  app.post("/", { preHandler: rbac("INSTRUCTOR") }, ctrl.create)
-  app.patch("/reorder", { preHandler: rbac("INSTRUCTOR") }, ctrl.reorder)
+  // ทุก route ต้องประกาศ access ไม่งั้น server ไม่ยอมบูต (§7.2)
+  app.get("/courses/:courseId/clos", { config: { access: view } }, c.list)
+  app.post("/courses/:courseId/clos", { config: { access: write } }, c.create)
 }
 ```
 
@@ -762,31 +760,24 @@ export class CloService {
 
 ### 7.2 Middleware (Fastify `preHandler` hooks)
 
+hook เดียวคุมทุก route: `accessHook` ใน `middlewares/access.middleware.ts` อ่าน `config.access` ที่ route ประกาศไว้
+
 ```typescript
-// middlewares/auth.middleware.ts — ดูของจริงที่ app/server/src/middlewares/auth.middleware.ts
-export async function authMiddleware(request: FastifyRequest, reply: FastifyReply) {
-  const header = request.headers.authorization
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined
-  if (!token) return unauthorized(reply)
+// ย่อจากของจริง
+const userId = await identify(request) // ตรวจ token: ได้แค่ว่าเป็นใคร ยังไม่ถือว่าผ่าน
+if (!userId) return unauthorized(reply)
 
-  try {
-    const payload = await verifyToken(token)
-    request.userId = payload.sub
-    request.userRole = payload.role
-  } catch {
-    return unauthorized(reply, "Invalid or expired token")
-  }
-}
-
-// middlewares/rbac.middleware.ts
-export function rbac(requiredRole: "ADMIN" | "INSTRUCTOR") {
-  return async (request: FastifyRequest, reply: FastifyReply) => {
-    if (request.userRole !== requiredRole && request.userRole !== "ADMIN") {
-      return forbidden(reply)
-    }
-  }
-}
+// NFR-01: อ่านพร้อมกัน แต่ไม่ตัดสินเรื่องรายวิชาจนกว่าจะรู้ว่าบัญชีใช้ได้
+const [role, scope] = await Promise.all([
+  readStanding(userId), // แถว User สด: role จริง หรือ null ถ้าถูกปิด/รออนุมัติ
+  findCourseScope(param, id, userId), // รายวิชาของ id นี้ และผู้เรียกสอนอยู่ไหม
+])
+if (!role) return unauthorized(reply) // 401
+if (!scope) throw new CourseNotFoundError() // 404
+await authorize(cap, scope.courseId, { userId, role }, sees) // 404 ถ้ามองไม่เห็น แล้วจึง 403
 ```
+
+`role` ใน JWT ไม่ถูกใช้ตัดสินสิทธิ์ (NFR-19)
 
 ### 7.3 Standardized Response (`lib/response.ts`)
 
