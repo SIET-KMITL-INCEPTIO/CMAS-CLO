@@ -183,25 +183,31 @@ Run on **both** Windows and Mac, record ✅ / ❌ and the Excel version. The
 server side of every row is covered by `excel.db.test.ts`; these prove the
 Excel side.
 
+Windows ticks: Excel 16.0 build 20625, on a downloaded score workbook driven
+over COM against a local server. So S17 was macros disabled by Excel's setting, not a
+file blocked for coming from the internet; S12 got its second code approved
+through the API, not in the browser; S16 searched the saved workbook and
+`%APPDATA%\Microsoft`. S1–S3 (installing and connecting the add-in) need a person.
+
 | #   | Check                                                                                              | Windows | Mac |
 | --- | -------------------------------------------------------------------------------------------------- | ------- | --- |
 | S1  | Unsigned `.xlam` installed by the script loads with no macro warning; CMAS tab shows               |         |     |
 | S2  | A freshly downloaded copy **without** the script is blocked (S1 means something)                   |         |     |
 | S3  | Connect: code shown, approved at `/excel/link`, course sheet opens                                 |         |     |
-| S4  | Type a score → web page shows it within ~3 s; history says แก้ใน Excel                             |         |     |
-| S5  | Change a score on the web → Excel shows it within ~12 s                                            |         |     |
-| S6  | Type `x` → web shows ยกเว้น; type `25` in a max-20 column → refused, value restored                |         |     |
-| S7  | Clear a cell → asked first; No restores the value                                                  |         |     |
-| S8  | Change the same cell on web and Excel → red cell with CMAS's value; both buttons work              |         |     |
-| S9  | Paste a block of 20 scores → all sent in one request                                               |         |     |
-| S10 | Grey cells (closed activity, withdrawn student) cannot be edited                                   |         |     |
-| S11 | Add a student on the web → Excel redraws with the new row                                          |         |     |
-| S12 | Disconnect, edit, save, close; reopen, connect → edits sent                                        |         |     |
-| S13 | Cut the link at `/excel/link` → Excel says disconnected within ~10 s (~3 s if in use); edits kept  |         |     |
+| S4  | Type a score → web page shows it within ~3 s; history says แก้ใน Excel                             | ✅      |     |
+| S5  | Change a score on the web → Excel shows it within ~12 s                                            | ✅      |     |
+| S6  | Type `x` → web shows ยกเว้น; type `25` in a max-20 column → refused, value restored                | ✅      |     |
+| S7  | Clear a cell → asked first; No restores the value                                                  | ✅      |     |
+| S8  | Change the same cell on web and Excel → red cell with CMAS's value; both buttons work              | ✅      |     |
+| S9  | Paste a block of 20 scores → all sent in one request                                               | ✅      |     |
+| S10 | Grey cells (closed activity, withdrawn student) cannot be edited                                   | ✅      |     |
+| S11 | Add a student on the web → Excel redraws with the new row                                          | ✅      |     |
+| S12 | Disconnect, edit, save, close; reopen, connect → edits sent                                        | ✅      |     |
+| S13 | Cut the link at `/excel/link` → Excel says disconnected within ~10 s (~3 s if in use); edits kept  | ✅      |     |
 | S14 | A student named `=HYPERLINK("x")` shows as text                                                    | ✅      |     |
 | S15 | Mac: the token never appears in `ps -axww` while syncing                                           | n/a     |     |
-| S17 | A downloaded workbook with macros blocked shows the roster and scores, and `D1` says not connected |         |     |
+| S17 | A downloaded workbook with macros blocked shows the roster and scores, and `D1` says not connected | ✅      |     |
 | S18 | Connect a downloaded workbook → no duplicate rows, columns or headers, also after a second sync    | ✅      |     |
 | S19 | Edit a downloaded workbook before connecting → edits sent; a cell changed on the web turns red     | ✅      |     |
 | S20 | Add-in connects while a score workbook is open → opens its own workbook, leaves that one alone     | ✅      |     |
-| S16 | After closing Excel, no `cmasx_` in the workbook, `%APPDATA%` or `~/Library`                       |         |     |
+| S16 | After closing Excel, no `cmasx_` in the workbook, `%APPDATA%` or `~/Library`                       | ✅      |     |
