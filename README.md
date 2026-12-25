@@ -112,6 +112,10 @@ Each app deploys independently. They share nothing but the API contract and
 | `npm run test:coverage`             | Tests with coverage report                                     |
 | `npm run test:unit`                 | Unit tests with enforced coverage (CI `unit` job)              |
 | `npm run test:e2e`                  | Playwright smoke; `npm run build` first, disposable DB         |
+| `npm run test:e2e:local`            | Same, own Docker DB and ports; `-- journey` = every form       |
+| `npm run perf`                      | API speed test against NFR-01…03, with graphs (needs Docker)   |
+| `npm run perf:my`                   | Speed cases you write in `scripts/perf-my-tests.py`, graphed   |
+| `npm run perf:pages`                | First visit vs reload of each page in a real browser, graphed  |
 | `npm run lint` / `lint:fix`         | ESLint across both workspaces                                  |
 | `npm run typecheck`                 | TypeScript, including test files                               |
 | `npm run format` / `format:check`   | Prettier (code only — `docs/` is excluded)                     |

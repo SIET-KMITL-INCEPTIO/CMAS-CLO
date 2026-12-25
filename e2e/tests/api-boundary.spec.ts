@@ -9,6 +9,8 @@ test.afterAll(async () => {
   await prisma.$disconnect()
 })
 
+const CLIENT = `http://localhost:${process.env.E2E_CLIENT_PORT ?? "5173"}`
+
 test("health is public", async ({ request }) => {
   const res = await request.get(`${API}/health`)
   expect(res.status()).toBe(200)
@@ -24,9 +26,9 @@ test("responses carry helmet headers and hide the framework", async ({ request }
 test("CORS allows only the configured client origin", async ({ request }) => {
   // A string `origin` makes @fastify/cors answer with that fixed value, so a
   // foreign page gets a header naming someone else and the browser blocks it.
-  for (const origin of ["http://localhost:5173", "https://evil.example"]) {
+  for (const origin of [CLIENT, "https://evil.example"]) {
     const res = await request.get(`${API}/health`, { headers: { Origin: origin } })
-    expect(res.headers()["access-control-allow-origin"]).toBe("http://localhost:5173")
+    expect(res.headers()["access-control-allow-origin"]).toBe(CLIENT)
   }
 })
 
@@ -36,7 +38,7 @@ test("the CORS preflight allows the methods the client sends", async ({ request 
     const res = await request.fetch(`${API}/users/x/approve`, {
       method: "OPTIONS",
       headers: {
-        Origin: "http://localhost:5173",
+        Origin: CLIENT,
         "Access-Control-Request-Method": method,
         "Access-Control-Request-Headers": "authorization,content-type",
       },

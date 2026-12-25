@@ -2,7 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto"
 import { PrismaClient } from "@prisma/client"
 import type { Page } from "@playwright/test"
 
-export const API = "http://localhost:3001/api/v1"
+export const API = `http://localhost:${process.env.E2E_SERVER_PORT ?? "3001"}/api/v1`
 
 export const prisma = new PrismaClient()
 

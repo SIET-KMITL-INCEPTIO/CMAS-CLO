@@ -41,7 +41,11 @@
     "docs:links": "python scripts/check-doc-links.py",
     "setup": "node scripts/setup.mjs",
     "test:unit": "npm run test:coverage -w app/client && npm run test:unit -w app/server -- --coverage",
-    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "test:e2e:local": "node scripts/e2e-local.mjs",
+    "perf": "python scripts/perf-test.py",
+    "perf:my": "python scripts/perf-my-tests.py",
+    "perf:pages": "python scripts/perf-pages.py"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

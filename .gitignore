@@ -16,6 +16,10 @@ coverage/
 e2e/test-results/
 e2e/playwright-report/
 **/reports/mutation/
+# Speed-test runs (npm run perf)
+reports/perf/
+# Request/response record of the walkthrough (e2e/tests/journey.spec.ts)
+reports/journey/
 .stryker-tmp/
 
 # Environment
