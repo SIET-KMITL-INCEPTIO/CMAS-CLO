@@ -9,9 +9,22 @@ import {
   YAxis,
 } from "recharts"
 import { ChartHead, Hollow } from "../../components/page/Blocks.tsx"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import { TONE } from "../../components/ui/tone.ts"
 import { n2 } from "../clos/useClos.ts"
 import type { CourseSummary } from "../dashboard/dashboard.types.ts"
+import { ChartLegend, ChartTip, NameTick } from "./ChartParts.tsx"
+import { AXIS_LINE, AXIS_TICK, GRID, HOVER_BAND } from "./chartTheme.ts"
+
+/** The three parts of an activity's bar, in drawing order: legend, tooltip and bars read this. */
+const PARTS = [
+  { key: "pass", label: "ผ่าน", color: TONE.ok.bar },
+  { key: "fail", label: "ไม่ผ่าน", color: TONE.bad.bar },
+  { key: "none", label: "ยังไม่มีคะแนน", color: TONE.nil.bar },
+] as const
+const NAME_WIDTH = 200
+/** Characters of 12px text that fit NAME_WIDTH. */
+const NAME_CHARS = 28
 
 /** Pass / fail / no score per activity, and the spread of the class's totals against the pass mark. */
 export function OverviewCharts({ summary }: { summary: CourseSummary }) {
@@ -38,28 +51,51 @@ export function OverviewCharts({ summary }: { summary: CourseSummary }) {
           sub="นับเป็นจำนวนคน · คะแนนเฉลี่ยของกิจกรรมอยู่ใน tooltip"
           help="เกณฑ์ผ่านของกิจกรรมใช้ดูภาพรวมเท่านั้น ไม่มีผลต่อการตัดสิน CLO"
         />
-        <div className="p-3" style={{ height: Math.max(180, acts.length * 38 + 40) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={acts} layout="vertical" margin={{ left: 8, right: 16 }}>
-              <CartesianGrid horizontal={false} strokeDasharray="3 3" />
-              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
-              <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 12 }} />
-              <Tooltip
-                formatter={(v, key) => [
-                  `${String(v)} คน`,
-                  key === "pass" ? "ผ่าน" : key === "fail" ? "ไม่ผ่าน" : "ยังไม่มีคะแนน",
-                ]}
-                labelFormatter={(label, items) => {
-                  const avg = (items?.[0]?.payload as { avg: number | null } | undefined)?.avg
-                  return `${String(label)}${avg === null || avg === undefined ? "" : ` · เฉลี่ย ${n2(avg)}%`}`
-                }}
-              />
-              <Bar dataKey="pass" stackId="a" fill={TONE.ok.bar} />
-              <Bar dataKey="fail" stackId="a" fill={TONE.bad.bar} />
-              <Bar dataKey="none" stackId="a" fill={TONE.nil.bar} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <ChartLegend items={PARTS} />
+        <ScrollX label="กราฟผ่าน / ไม่ผ่านในแต่ละกิจกรรม">
+          <div
+            className="min-w-[560px] p-3"
+            style={{ height: Math.max(180, acts.length * 38 + 40) }}
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={acts} layout="vertical" margin={{ left: 8, right: 16 }}>
+                <CartesianGrid horizontal={false} {...GRID} />
+                {/* dataMax: a full bar is the whole class, so its length can be read as a share. */}
+                <XAxis
+                  type="number"
+                  domain={[0, "dataMax"]}
+                  allowDecimals={false}
+                  tick={AXIS_TICK}
+                  axisLine={AXIS_LINE}
+                  tickLine={AXIS_LINE}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={NAME_WIDTH}
+                  interval={0}
+                  tick={<NameTick max={NAME_CHARS} />}
+                  axisLine={AXIS_LINE}
+                  tickLine={false}
+                />
+                <Tooltip
+                  cursor={HOVER_BAND}
+                  content={(p) => (
+                    <ChartTip<(typeof acts)[number]>
+                      active={p.active}
+                      payload={p.payload}
+                      title={(x) => `${x.name}${x.avg === null ? "" : ` · เฉลี่ย ${n2(x.avg)}%`}`}
+                      line={(v, key) => `${PARTS.find((x) => x.key === key)?.label ?? ""} ${v} คน`}
+                    />
+                  )}
+                />
+                {PARTS.map((x) => (
+                  <Bar key={x.key} dataKey={x.key} stackId="a" fill={x.color} />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ScrollX>
       </div>
       <div className="card overflow-hidden">
         <ChartHead
@@ -73,14 +109,24 @@ export function OverviewCharts({ summary }: { summary: CourseSummary }) {
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={bins}>
-                <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis dataKey="from" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <CartesianGrid vertical={false} {...GRID} />
+                <XAxis dataKey="from" tick={AXIS_TICK} axisLine={AXIS_LINE} tickLine={AXIS_LINE} />
+                <YAxis
+                  allowDecimals={false}
+                  tick={AXIS_TICK}
+                  axisLine={AXIS_LINE}
+                  tickLine={AXIS_LINE}
+                />
                 <Tooltip
-                  formatter={(v) => [`${String(v)} คน`, "จำนวน"]}
-                  labelFormatter={(_, items) =>
-                    `${String((items?.[0]?.payload as { range: string } | undefined)?.range ?? "")}%`
-                  }
+                  cursor={HOVER_BAND}
+                  content={(p) => (
+                    <ChartTip<(typeof bins)[number]>
+                      active={p.active}
+                      payload={p.payload}
+                      title={(x) => `${x.range}%`}
+                      line={(v) => `${v} คน`}
+                    />
+                  )}
                 />
                 <ReferenceLine
                   x={Math.min(90, Math.floor(passCriteria / 10) * 10)}

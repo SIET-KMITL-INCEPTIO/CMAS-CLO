@@ -3,7 +3,6 @@
  * search that opens the palette (Ctrl K), and the account button.
  */
 import { useEffect, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 import { ProfileModal } from "../../features/auth/ProfileModal.tsx"
 import { useAuthStore } from "../../features/auth/useAuthStore.ts"
@@ -56,7 +55,6 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
-  const queryClient = useQueryClient()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -89,7 +87,7 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
 
   const signOut = async () => {
     setMenuOpen(false)
-    await endSession(queryClient)
+    await endSession()
     navigate("/auth/login", { replace: true })
   }
 
@@ -107,7 +105,7 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
       <span className="hidden text-[15px] text-white/95 sm:inline">CMAS</span>
       <button type="button" className="cmdsearch" onClick={() => setPaletteOpen(true)}>
         <span>ค้นหารายวิชา หรือหน้าจอ</span>
-        <span className="ml-auto opacity-70">
+        <span className="ml-auto">
           <kbd>Ctrl</kbd> <kbd>K</kbd>
         </span>
       </button>

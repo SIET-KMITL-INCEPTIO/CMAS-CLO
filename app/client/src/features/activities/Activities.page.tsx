@@ -29,6 +29,7 @@ import {
 } from "./useActivities.ts"
 import { WeightFooter } from "./WeightFooter.tsx"
 import { Loading } from "../../components/page/Loading.tsx"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 type View = "list" | "matrix"
 
@@ -153,7 +154,7 @@ export default function Activities() {
   else {
     body = (
       <>
-        <div className="card scroll-x">
+        <ScrollX label="ตารางกิจกรรม" className="card">
           <ActivityTable
             activities={activities}
             meta={meta!}
@@ -167,7 +168,7 @@ export default function Activities() {
             onDelete={setDeleting}
             onGroupWeight={setGroupWeight}
           />
-        </div>
+        </ScrollX>
         <WeightFooter
           total={meta!.totalWeight}
           byGroup={byGroup}

@@ -24,6 +24,7 @@ import type { ListedUser } from "./users.api.ts"
 import { ROLE_TH } from "../../types/user.types.ts"
 import { useApproveUser, useSetUserActive, useUsers } from "./useUsers.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 type Group = "all" | "PENDING" | "INSTRUCTOR" | "ADMIN" | "off"
 const isPending = (u: ListedUser) => u.status === "PENDING"
@@ -119,7 +120,7 @@ function ManageUsers() {
         <SubTabs tabs={tabs} value={shownGroup} onChange={setGroup} />
       </div>
       <div className="cbody">
-        <div className="card scroll-x overflow-hidden">
+        <ScrollX label="ตารางผู้ใช้" className="card overflow-hidden">
           {q.isLoading ? (
             <Loading className="px-4 py-6" />
           ) : list.length === 0 ? (
@@ -239,7 +240,7 @@ function ManageUsers() {
               </tbody>
             </table>
           )}
-        </div>
+        </ScrollX>
       </div>
 
       <UserDrawer userId={detail} onClose={() => setDetail(null)} />

@@ -1,4 +1,4 @@
-import { analyse, bandFor, computeGrades, round } from "../../lib/attainment.js"
+import { analyse, atLeast, bandFor, computeGrades, round } from "../../lib/attainment.js"
 import { BusinessRuleError, NotFoundError } from "../../lib/errors.js"
 import { FAILING_GRADES, lowestPassingMin, takesPassCriteria } from "../../lib/grade-ladder.js"
 import type {
@@ -186,7 +186,7 @@ export class GradingService {
     // อิงเกณฑ์ is reproducible from the stored total; อิงกลุ่ม uses today's cohort (CR-11).
     const back =
       snap.course.gradeScale === "PASS_FAIL"
-        ? row.totalPercent >= snap.course.passCriteria
+        ? atLeast(row.totalPercent, snap.course.passCriteria)
           ? "S"
           : "U"
         : snap.course.gradeMethod === "CRITERION_REFERENCED"

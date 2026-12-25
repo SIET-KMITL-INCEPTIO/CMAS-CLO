@@ -268,9 +268,9 @@ kbd{ font-family:'Inter',sans-serif; font-size:12px; padding:2px 6px; border-rad
 .cmdsearch{
   flex:1; max-width:620px; margin:0 auto; display:flex; align-items:center; gap:9px;
   background:rgba(255,255,255,.16); border-radius:7px; padding:6px 11px;
-  font-size:14px; color:#DCDEF0; cursor:text; transition:background .15s;
+  font-size:14px; color:#FFFFFF; cursor:text; transition:background .15s;
 }
-.cmdsearch:hover{ background:rgba(255,255,255,.24); }
+.cmdsearch:hover{ background:rgba(255,255,255,.2); }
 .cmdsearch{ min-width:0; }
 .cmdsearch > span:first-child{ min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cmdright{ display:flex; align-items:center; gap:10px; }
@@ -367,7 +367,7 @@ kbd{ font-family:'Inter',sans-serif; font-size:12px; padding:2px 6px; border-rad
 .chnum{ display:inline-grid; place-items:center; width:16px; height:16px; border-radius:99px; font-size:12px;
   background:#EDEEF6; color:var(--dim); font-variant-numeric:tabular-nums; flex:none; }
 .chan[aria-current="page"] .chnum{ background:var(--ink); color:#fff; }
-.chan .n{ margin-left:auto; font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
+.chan .n{ margin-left:auto; font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; }
 
 /* หัวกลุ่มในตารางจัดการรายวิชา — เป็นแถวของตาราง ไม่ใช่ตารางซ้อนตาราง
    ตารางเดียวแปลว่าคอลัมน์ทุกกลุ่มตรงกันเสมอ และ sticky thead ยังทำงาน */
@@ -409,7 +409,7 @@ table.dt tbody tr.cgrouphead:hover td{ background:#F1F2F9; }
 .helpbtn{
   width:19px; height:19px; border-radius:99px; flex:none;
   display:inline-grid; place-items:center; font-size:12.5px; line-height:1;
-  background:var(--tint); color:var(--cool,#878CB4); border:1px solid var(--edge);
+  background:var(--tint); color:var(--ink-soft); border:1px solid var(--edge);
   transition:background .15s,color .15s;
 }
 .helpbtn:hover{ background:#1E233C; color:#fff; border-color:#1E233C; }
@@ -732,7 +732,7 @@ body[data-auth="out"] #toasts{ z-index:90; }
     <span class="text-[15px] text-white/95 hidden sm:inline">CMAS</span>
     <button class="cmdsearch" id="paletteBtn">
       <span>ค้นหารายวิชา นักศึกษา หรือหน้าจอ</span>
-      <span class="ml-auto opacity-70"><kbd style="background:rgba(255,255,255,.18);border-color:transparent;color:#EDEEF6">Ctrl</kbd><kbd style="background:rgba(255,255,255,.18);border-color:transparent;color:#EDEEF6">K</kbd></span>
+      <span class="ml-auto"><kbd style="background:transparent;border-color:rgba(255,255,255,.4);color:inherit">Ctrl</kbd><kbd style="background:transparent;border-color:rgba(255,255,255,.4);color:inherit">K</kbd></span>
     </button>
     <div class="cmdright">
       <button data-act="shortcuts" class="w-7 h-7 rounded-md grid place-items-center text-[14px]
@@ -2009,7 +2009,7 @@ const TONE = {
   warn:{ bg:'#F4EEE1', tx:'#7D6430', bar:'#C7A860' },
   bad: { bg:'#F4E8E8', tx:'#A2504F', bar:'#B96F6E' },
   info:{ bg:'#E9ECF6', tx:'#4A5A86', bar:'#8C97BE' },
-  nil: { bg:'#F1F2F8', tx:'#878CB4', bar:'#C8CDEB' }
+  nil: { bg:'#F1F2F8', tx:'#646A8C', bar:'#C8CDEB' }
 };
 /* Q10 (2569-10-01) — สีที่ไม่ใช่สถานะ มีชื่อและอยู่ที่เดียว · เดิมค่า hex 114 จุดกระจายอยู่ในสตริงของทุกหน้า
    สีสถานะใช้ TONE · สีโครงใช้ PAL · ที่เหลือเป็น hex ได้เฉพาะ: โลโก้ Google (สีของแบรนด์) และคลาส
@@ -3123,9 +3123,9 @@ function viewActivities(){
     return '<tr>' +
       '<td><div class="flex items-center gap-1 no-print">' +
         '<span class="flex flex-col">' +
-          '<button class="btn btn-quiet !px-1 !py-0" data-act="move" data-kind="activity" data-id="' + a.id +
+          '<button class="btn btn-quiet min-h-6 min-w-6 !p-0" data-act="move" data-kind="activity" data-id="' + a.id +
             '" data-dir="-1" title="เลื่อนขึ้น" aria-label="เลื่อนขึ้น">▲</button>' +
-          '<button class="btn btn-quiet !px-1 !py-0" data-act="move" data-kind="activity" data-id="' + a.id +
+          '<button class="btn btn-quiet min-h-6 min-w-6 !p-0" data-act="move" data-kind="activity" data-id="' + a.id +
             '" data-dir="1" title="เลื่อนลง" aria-label="เลื่อนลง">▼</button></span>' +
         '<span class="tnum text-[13px] text-dim">' + String(a.order).padStart(2,'0') + '</span></div></td>' +
       '<td class="wrapcell"><div class="text-[14px] clip">' + esc(a.name) + '</div>' +

@@ -5,18 +5,23 @@ import { EmailLinkRepository } from "./email-link.repository.js"
 import { EmailLinkService } from "./email-link.service.js"
 import { env } from "../../lib/env.js"
 import { createMailer } from "../../lib/mailer.js"
+import { failureLimit } from "../../middlewares/rate-limit.js"
 import { RefreshTokenRepository } from "./refresh-token.repository.js"
 import { SessionService } from "./session.service.js"
 import { AuthEventRepository } from "../users/auth-event.repository.js"
 import { UserRepository } from "../users/user.repository.js"
 
-// S-5: brute force and token-guessing get a tighter limit than the API as a whole.
-const LOGIN_LIMIT = { max: 5, timeWindow: "15 minutes" }
-// A refresh happens every 15 minutes per open tab; 5 would lock out a busy browser.
+// Asking for a link is never a "failure", so it has a plain per-IP limit. It sends mail:
+// tighter than the API as a whole, yet enough for a department behind one campus IP.
+// The same address gets one link per 60 seconds whatever this says (FR-07).
+const LINK_LIMIT = { max: 30, timeWindow: "15 minutes" }
+// A refresh happens on every page load and every 15 minutes per open tab.
 const REFRESH_LIMIT = { max: env.AUTH_REFRESH_LIMIT_MAX, timeWindow: "15 minutes" }
 
 // /google, /email-link* and /refresh are unauthenticated on purpose — they ARE how a session starts (FR-07, FR-08, S-2).
 export async function authRoutes(app: FastifyInstance) {
+  // FR-04: 5 failed sign-ins per IP, over both ways to sign in.
+  const failures = failureLimit(app, 5, "15 minutes")
   const users = new UserRepository()
   const events = new AuthEventRepository()
   const controller = new AuthController(
@@ -33,20 +38,15 @@ export async function authRoutes(app: FastifyInstance) {
     ),
   )
 
-  app.post(
-    "/google",
-    { config: { access: "public", rateLimit: LOGIN_LIMIT } },
-    controller.loginWithGoogle,
-  )
-  // FR-04: the same per-IP limit as /google, on asking and on opening.
+  app.post("/google", { config: { access: "public" }, ...failures }, controller.loginWithGoogle)
   app.post(
     "/email-link",
-    { config: { access: "public", rateLimit: LOGIN_LIMIT } },
+    { config: { access: "public", rateLimit: LINK_LIMIT } },
     controller.requestEmailLink,
   )
   app.post(
     "/email-link/verify",
-    { config: { access: "public", rateLimit: LOGIN_LIMIT } },
+    { config: { access: "public" }, ...failures },
     controller.verifyEmailLink,
   )
   app.post(

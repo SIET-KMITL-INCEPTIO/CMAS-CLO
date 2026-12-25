@@ -16,7 +16,7 @@ describe("envSchema", () => {
     expect(env.JWT_ACCESS_EXPIRES_IN).toBe("15m")
     expect(env.JWT_REFRESH_EXPIRES_IN).toBe("7d")
     expect(env.CORS_ORIGIN).toBe("http://localhost:5173")
-    expect(env.RATE_LIMIT_MAX).toBe(100)
+    expect(env.RATE_LIMIT_MAX).toBe(1200)
     expect(env.RATE_LIMIT_WINDOW).toBe("1 minute")
     expect(env.RATE_LIMIT_EXCEL_MAX).toBe(1200)
     expect(env.TRUST_PROXY).toBe(false)

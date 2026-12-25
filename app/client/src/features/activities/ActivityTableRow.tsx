@@ -44,7 +44,7 @@ export function ActivityTableRow({
             <span className="flex flex-col">
               <button
                 type="button"
-                className="btn btn-quiet !px-1 !py-0"
+                className="btn btn-quiet min-h-6 min-w-6 !p-0"
                 onClick={() => onMove(i, -1)}
                 disabled={i === 0 || reordering}
                 aria-label={`เลื่อน ${a.name} ขึ้น`}
@@ -53,7 +53,7 @@ export function ActivityTableRow({
               </button>
               <button
                 type="button"
-                className="btn btn-quiet !px-1 !py-0"
+                className="btn btn-quiet min-h-6 min-w-6 !p-0"
                 onClick={() => onMove(i, 1)}
                 disabled={i === count - 1 || reordering}
                 aria-label={`เลื่อน ${a.name} ลง`}

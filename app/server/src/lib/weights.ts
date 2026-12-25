@@ -12,6 +12,10 @@ export const SAME = 0.01
 export const near = (a: number, b: number) => Math.abs(a - b) < SAME
 export const round2 = (n: number) => Math.round(n * 100) / 100
 
+/** A new order must name every id of the course once: no strangers, none missing, none twice. */
+export const sameIds = (order: string[], ids: Set<string>) =>
+  order.length === ids.size && new Set(order).size === ids.size && order.every((x) => ids.has(x))
+
 type ActivityW = { id: string; weight: number }
 type CellW = { activityId: string; objectiveId: string; weight: number }
 

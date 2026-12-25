@@ -24,6 +24,15 @@ export const NEAR_GAP = 10
 /** Norm-referenced grading on fewer students than this warns (CR-10), it does not block. */
 export const MIN_SAMPLE_SIZE = 30
 
+/**
+ * Float noise. Percents are sums of divisions, so a student exactly on a mark can
+ * come out as 59.99999999999999; CR-07 keeps full precision, this only keeps the
+ * noise from deciding a pass. Far below the 2 decimals anyone enters or sees.
+ */
+const NOISE = 1e-9
+/** At or above the mark — every pass/fail comparison goes through here. */
+export const atLeast = (value: number, mark: number) => value >= mark - NOISE
+
 type Cell = { ratio: number } | { excused: true }
 
 export function analyse(d: CourseData) {
@@ -101,7 +110,7 @@ export function analyse(d: CourseData) {
     for (const c of d.clos) {
       const score = scores.get(c.id) ?? null
       const status: CloStatus =
-        score === null ? "NOT_EVALUATED" : score >= d.course.cloPassMark ? "PASS" : "AT_RISK"
+        score === null ? "NOT_EVALUATED" : atLeast(score, d.course.cloPassMark) ? "PASS" : "AT_RISK"
       const provisional =
         score !== null && [...(activitiesOfClo.get(c.id) ?? [])].some((a) => cell(a) === undefined)
       clos.set(c.id, { score, status, provisional })
@@ -147,16 +156,16 @@ export function analyse(d: CourseData) {
     // Nothing scored (or everything excused) is no total at all, not a 0.
     const totalScore = den > 0 ? (num / den) * 100 : null
     const coursePassed =
-      complete && totalScore !== null ? totalScore >= d.course.passCriteria : null
+      complete && totalScore !== null ? atLeast(totalScore, d.course.passCriteria) : null
 
     // CR-05.2 — the same totals with every blank counted as 0. Nothing blank = nothing to project.
     let passNow = coursePassed
     let atRiskIfZero: StudentResult["atRiskIfZero"] = null
     if (!complete && blocked.length === 0) {
-      const failCourse = (num / (den + missingWeight)) * 100 < d.course.passCriteria
+      const failCourse = !atLeast((num / (den + missingWeight)) * 100, d.course.passCriteria)
       passNow = !failCourse
       const failingCloIds = [...scoreClos(true).scores]
-        .filter(([, v]) => v !== null && v < d.course.cloPassMark)
+        .filter(([, v]) => v !== null && !atLeast(v, d.course.cloPassMark))
         .map(([id]) => id)
       const belowNow = [...clos.values()].some((c) => c.status === "AT_RISK")
       if (!belowNow && (failCourse || failingCloIds.length > 0))
@@ -202,25 +211,31 @@ export function cloRawMax(d: CourseData) {
 /**
  * G2 — pass/fail per activity against its own pass mark, over enrolled students.
  * Reported only: an activity's pass mark never decides a CLO (CR-03).
+ * `passScores` is the mark as the instructor typed it and decides when present: the
+ * stored percent is rounded to 2 decimals, so 5 of 7 (71.43%) would fail its own mark.
  */
 export function activityStats(
   d: CourseData,
   a: ReturnType<typeof analyse>,
   passMarks: Map<string, number>,
+  passScores: Map<string, number | null> = new Map(),
 ) {
   const enrolled = new Set(a.enrolled.map((r) => r.student.id))
   return d.activities.map((x) => {
     const rows = d.scores.filter((s) => s.activityId === x.id && enrolled.has(s.studentId))
-    const percents = rows
+    const scores = rows
       .filter((s) => s.status !== "EXCUSED" && s.score !== null)
-      .map((s) => (s.score! / x.maxScore) * 100)
+      .map((s) => s.score!)
+    const percents = scores.map((s) => (s / x.maxScore) * 100)
     const passMark = passMarks.get(x.id) ?? 50
+    const passScore = passScores.get(x.id) ?? (passMark * x.maxScore) / 100
+    const passCount = scores.filter((s) => atLeast(s, passScore)).length
     return {
       activityId: x.id,
       name: x.name,
       passMark,
-      passCount: percents.filter((v) => v >= passMark).length,
-      failCount: percents.filter((v) => v < passMark).length,
+      passCount,
+      failCount: scores.length - passCount,
       // CR-05.1: excused is not "missing".
       missingCount: enrolled.size - rows.length,
       averagePercent: percents.length
@@ -290,7 +305,11 @@ export function cloAttainment(d: CourseData, a: ReturnType<typeof analyse>) {
       target,
       attainment,
       status:
-        attainment === null ? "NOT_EVALUATED" : attainment >= target ? "ACHIEVED" : "NOT_ACHIEVED",
+        attainment === null
+          ? "NOT_EVALUATED"
+          : atLeast(attainment, target)
+            ? "ACHIEVED"
+            : "NOT_ACHIEVED",
       passedCount: passed,
       evaluableCount: evaluable.length,
       atRiskCount: evaluable.length - passed,
@@ -307,7 +326,7 @@ export type BandIn = { grade: string; minValue: number }
 /** The band with the highest minValue at or below `value` (bands in any order). */
 export function bandFor(bands: BandIn[], value: number): string | null {
   const sorted = [...bands].sort((x, y) => y.minValue - x.minValue)
-  return sorted.find((b) => value >= b.minValue - 1e-9)?.grade ?? null
+  return sorted.find((b) => atLeast(value, b.minValue))?.grade ?? null
 }
 
 export type GradeComputation = {
@@ -329,8 +348,10 @@ export function computeGrades(
   const n = totals.length
   const mean = n ? totals.reduce((s, x) => s + x, 0) / n : null
   // CR-10: population SD — divide by n, never n − 1.
-  const sd =
+  const spread =
     n && mean !== null ? Math.sqrt(totals.reduce((s, x) => s + (x - mean) ** 2, 0) / n) : null
+  // Equal totals can leave a spread of ~1e-14, which would be divided by and hand out grades.
+  const sd = spread !== null && spread < NOISE ? 0 : spread
 
   const refusals: string[] = []
   const warnings: string[] = []
@@ -354,7 +375,7 @@ export function computeGrades(
     let grade: string | null
     let t: number | null = null
     if (d.course.gradeScale === "PASS_FAIL") {
-      grade = totalPercent >= d.course.passCriteria ? "S" : "U" // CR-06
+      grade = atLeast(totalPercent, d.course.passCriteria) ? "S" : "U" // CR-06
     } else if (norm) {
       if (!sd) continue
       t = 50 + (10 * (totalPercent - mean!)) / sd

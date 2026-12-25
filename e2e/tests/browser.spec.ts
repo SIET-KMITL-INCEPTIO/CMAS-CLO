@@ -59,3 +59,20 @@ test("an ADMIN approves a pending Google account", async ({ page }) => {
     .poll(async () => (await prisma.user.findUniqueOrThrow({ where: { id: pending.id } })).status)
     .toBe("ACTIVE")
 })
+
+test("tabs that open together share one session, and signing out ends it in all (#174)", async ({
+  page,
+}) => {
+  await signInAs(page, "admin@cmas.local")
+  const tabs = [page, await page.context().newPage(), await page.context().newPage()]
+  // Each load trades the one refresh cookie. Sent twice it reads as stolen, and every tab is out.
+  for (let round = 0; round < 3; round++) {
+    await Promise.all(tabs.map((tab) => tab.goto("/admin/users")))
+    for (const tab of tabs)
+      await expect(tab.getByRole("row").filter({ hasText: "admin@cmas.local" })).toBeVisible()
+  }
+
+  await page.locator(".cmdright > button[aria-haspopup=menu]").click()
+  await page.getByRole("menuitem", { name: "ออกจากระบบ" }).click()
+  for (const tab of tabs) await expect(tab).toHaveURL(/\/auth\/login$/)
+})

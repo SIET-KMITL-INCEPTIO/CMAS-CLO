@@ -12,6 +12,7 @@ import { Chip } from "../../components/ui/Badges.tsx"
 import { n2 } from "../clos/useClos.ts"
 import { ApiError } from "../../lib/apiClient.ts"
 import { formatDate } from "../../lib/dateTime.ts"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import {
   blanksOf,
   cellText,
@@ -239,7 +240,7 @@ export function ScoreGrid({
           </span>
         </div>
       )}
-      <div className="card scroll-x">
+      <ScrollX label="ตารางคะแนน" className="card">
         <table className="dt">
           <thead>
             <tr>
@@ -372,7 +373,7 @@ export function ScoreGrid({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
       {closing && (
         <CloseActivity
           activity={closing}

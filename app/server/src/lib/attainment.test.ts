@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   activityStats,
   analyse,
+  atLeast,
   bandFor,
   blockers,
   cloAttainment,
@@ -208,6 +209,26 @@ describe("grading", () => {
     expect(g.grades.get("s1")!.grade).toBe("A")
   })
 
+  it("refuses a curve when equal totals leave only float noise in the SD (#173)", () => {
+    // Three equal totals of 56.3: their mean is off by one bit, so the raw SD is ~1e-14, not 0.
+    const ids = ["s1", "s2", "s3"]
+    const d = course(
+      ids.flatMap((id) => full(id, 0.1, 40)),
+      {
+        students: ids.map((id) => ({ id, studentCode: id, name: id, status: "ENROLLED" as const })),
+      },
+    )
+    d.course.gradeMethod = "NORM_REFERENCED"
+    const a = analyse(d)
+    const totals = a.enrolled.map((r) => r.totalScore!)
+    const mean = totals.reduce((s, x) => s + x, 0) / 3
+    expect(totals[0]! - mean).not.toBe(0) // the noise is really there
+    const g = computeGrades(d, a, LADDER)
+    expect(g.stats.sd).toBe(0)
+    expect(g.refusals[0]).toContain("SD = 0")
+    expect(g.grades.size).toBe(0)
+  })
+
   it("refuses a curve with SD = 0 and fewer than 2 students (CR-10)", () => {
     const same = course([...full("s1", 10, 40), ...full("s2", 10, 40)])
     same.course.gradeMethod = "NORM_REFERENCED"
@@ -316,6 +337,28 @@ describe("G2 — per activity and the distribution", () => {
     // Excused is not missing; no pass mark set falls back to 50.
     expect(a2).toMatchObject({ passMark: 50, passCount: 0, failCount: 0, missingCount: 1 })
     expect(a2!.averagePercent).toBeNull()
+  })
+
+  it("a score exactly on the entered pass score passes, whatever the percent rounds to (#173)", () => {
+    const d = course([
+      { studentId: "s1", activityId: "a1", score: 5, status: "SCORED" },
+      { studentId: "s2", activityId: "a1", score: 4.99, status: "SCORED" },
+    ])
+    d.activities[0]!.maxScore = 7
+    // 5 / 7 = 71.4285…%, stored as 71.43
+    const [a1] = activityStats(d, analyse(d), new Map([["a1", 71.43]]), new Map([["a1", 5]]))
+    expect(a1).toMatchObject({ passMark: 71.43, passCount: 1, failCount: 1 })
+  })
+
+  it("with no pass score entered, the percent decides, at the mark included", () => {
+    const d = course([{ studentId: "s1", activityId: "a1", score: 5.8, status: "SCORED" }])
+    const [a1] = activityStats(d, analyse(d), new Map([["a1", 58]]), new Map([["a1", null]]))
+    expect(a1).toMatchObject({ passCount: 1, failCount: 0 })
+  })
+
+  it("atLeast forgives float noise and nothing larger", () => {
+    expect(atLeast(59.99999999999999, 60)).toBe(true)
+    expect(atLeast(59.9999, 60)).toBe(false)
   })
 
   it("bins complete totals by ten, 100 in the last bin, incomplete left out (FR-84)", () => {

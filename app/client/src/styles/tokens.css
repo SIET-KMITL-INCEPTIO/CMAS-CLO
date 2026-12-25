@@ -48,7 +48,7 @@
   --color-infoBg: #e9ecf6;
   /* the fifth tone ("nil": not evaluated) and the bar/line colours of every tone;
      components read them through components/ui/tone.ts, never as hex */
-  --color-nil: #878cb4;
+  --color-nil: #646a8c; /* was #878cb4: 2.9:1 on nilBg (#139) */
   --color-nilBg: #f1f2f8;
   --color-okBar: #6e9c87;
   --color-warnBar: #c7a860;
@@ -103,7 +103,7 @@
   --chrome-line: transparent;
   --rail-ink: #c3c7e0;
   --chrome-search: rgba(255, 255, 255, 0.16);
-  --chrome-search-hover: rgba(255, 255, 255, 0.24);
+  --chrome-search-hover: rgba(255, 255, 255, 0.2); /* white text: 4.5:1 at most this light */
   /* controls */
   --primary: #1e233c;
   --primary-hover: #465078;

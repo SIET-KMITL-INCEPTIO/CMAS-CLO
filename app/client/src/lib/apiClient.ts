@@ -15,6 +15,8 @@
  * - The access token lives in memory only. On a 401 the client asks
  *   POST /auth/refresh once (the refresh token is an httpOnly cookie, S-2) and
  *   retries; every request that 401s meanwhile waits for that same refresh.
+ * - Only the server refusing that refresh ends the session. No reply, a 429 or
+ *   a 5xx says nothing about the session: the call fails and can be retried.
  */
 import { API_URL } from "./app.constants.ts"
 import { useAuthStore } from "../features/auth/useAuthStore.ts"
@@ -54,31 +56,66 @@ type Options = { method?: string; body?: Body; retried?: boolean }
 export const TAB_ID = crypto.randomUUID()
 
 /**
- * What a refresh got: false, or the live account the server read with it
- * (null from an older server, which sent the token alone).
+ * What a refresh got: false when the server refused it (the session is over),
+ * or the live account the server read with it (null from an older server,
+ * which sent the token alone). Anything else is thrown as an ApiError.
  */
 export type Refreshed = false | { me: Me | null }
 
 let refreshing: Promise<Refreshed> | null = null
 
+/** A refresh that hangs would hold the other tabs' turn, so it is given up after this. */
+const REFRESH_TIMEOUT_MS = 15_000
+
+/**
+ * One tab at a time. All tabs share one refresh cookie and every refresh replaces
+ * it; two tabs sending the same one looks like a stolen token to the server, which
+ * then ends the session everywhere (S-2). A tab that waited sends the new cookie.
+ * Browsers offer locks on https and localhost only; elsewhere it runs unguarded.
+ */
+async function inTurn(run: () => Promise<Refreshed>): Promise<Refreshed> {
+  const locks = navigator.locks as LockManager | null | undefined
+  return locks ? await locks.request("cmas-refresh", run) : run()
+}
+
+async function askRefresh(): Promise<Refreshed> {
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+    })
+  } catch {
+    throw new ApiError(NETWORK_STATUS, NETWORK_MESSAGE)
+  }
+  const json = (await res.json().catch(() => null)) as {
+    data?: { accessToken?: string; user?: Me | null }
+    message?: string
+  } | null
+  const store = useAuthStore.getState()
+  if (res.status === 401 || res.status === 403) {
+    store.signedOut()
+    return false
+  }
+  const token = json?.data?.accessToken
+  if (!res.ok || !token) {
+    const status = res.ok ? 502 : res.status
+    throw new ApiError(status, json?.message || messageFor(status))
+  }
+  const me = json.data?.user ?? null
+  // The cookie is the browser's, not the tab's: another tab may have signed in as someone else.
+  if (me && store.status === "in") store.signedIn(me, token)
+  else store.setAccessToken(token)
+  return { me }
+}
+
 /** Single-flight: ten requests that 401 together cause one refresh. */
 export function refreshSession(): Promise<Refreshed> {
-  refreshing ??= (async () => {
-    try {
-      const res = await fetch(`${API_URL}/auth/refresh`, { method: "POST", credentials: "include" })
-      if (!res.ok) return false
-      const json = (await res.json()) as { data?: { accessToken?: string; user?: Me | null } }
-      const token = json.data?.accessToken
-      if (!token) return false
-      useAuthStore.getState().setAccessToken(token)
-      return { me: json.data?.user ?? null }
-    } catch {
-      return false
-    } finally {
-      // Let the next expiry, fifteen minutes on, start a new refresh.
-      setTimeout(() => (refreshing = null), 0)
-    }
-  })()
+  refreshing ??= inTurn(askRefresh).finally(() => {
+    // Let the next expiry, fifteen minutes on, start a new refresh.
+    setTimeout(() => (refreshing = null), 0)
+  })
   return refreshing
 }
 
@@ -110,9 +147,9 @@ async function send(path: string, { method = "GET", body, retried }: Options): P
   }
 
   // The sign-in routes answer 401 for a bad credential; that is not an expired session.
-  if (res.status === 401 && !retried && !path.startsWith("/auth/")) {
+  // /auth/me and /auth/logout do need one: a logout that 401s leaves the cookie alive.
+  if (res.status === 401 && !retried && !/^\/auth\/(google|email-link)/.test(path)) {
     if (await refreshSession()) return send(path, { method, body, retried: true })
-    useAuthStore.getState().signedOut()
   }
   return res
 }

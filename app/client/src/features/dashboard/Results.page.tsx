@@ -21,6 +21,7 @@ import type { ClassResultRow } from "./dashboard.types.ts"
 import { StudentDrawer } from "./StudentDrawer.tsx"
 import { useAttainment, useClassResults } from "./useDashboard.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 // SUBTABS.dashboard of index-q.html
 const TABS = [
@@ -170,7 +171,7 @@ export default function Results() {
         ) : shown.length === 0 && !pending ? (
           <Hollow>ไม่พบนักศึกษาที่ตรงกับคำค้น</Hollow>
         ) : (
-          <div className="scroll-x">
+          <ScrollX label="ตารางผลรายนักศึกษา">
             <table className="dt">
               <thead>
                 <tr>
@@ -238,7 +239,7 @@ export default function Results() {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         )}
       </div>
     )
@@ -265,7 +266,7 @@ export default function Results() {
         ) : students.length === 0 ? (
           <Hollow>ไม่พบนักศึกษาที่ตรงกับคำค้น</Hollow>
         ) : (
-          <div className="scroll-x">
+          <ScrollX label="ตารางผลรายนักศึกษา">
             <table className="dt">
               <thead>
                 <tr>
@@ -311,7 +312,7 @@ export default function Results() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         )}
       </div>
     )

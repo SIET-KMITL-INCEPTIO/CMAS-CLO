@@ -192,7 +192,7 @@ export class DashboardService {
     const a = analyse(snap.data)
     const complete = a.enrolled.filter((r) => r.complete && r.totalScore !== null)
     // G2 — computed in lib/attainment.ts with everything else (FR-88).
-    const activities = activityStats(snap.data, a, snap.passMarks).map((x) => ({
+    const activities = activityStats(snap.data, a, snap.passMarks, snap.passScores).map((x) => ({
       ...x,
       averagePercent: r2(x.averagePercent),
     }))

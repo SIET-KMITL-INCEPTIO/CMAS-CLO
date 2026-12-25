@@ -358,10 +358,8 @@ describe("close / reopen", () => {
   })
 })
 
-describe("reorder: known gap", () => {
-  // Same gap as CloService.reorder: length and membership are checked, uniqueness is not.
-  // Expected to fail today (it.fails); remove `.fails` when the check is fixed.
-  it.fails("refuses a list that repeats one activity and leaves another out", async () => {
+describe("reorder", () => {
+  it("refuses a list that repeats one activity and leaves another out", async () => {
     const { service, repo } = setup()
     await expect(service.reorder("k1", ["a1", "a1"])).rejects.toBeInstanceOf(BusinessRuleError)
     expect(repo.reorder).not.toHaveBeenCalled()

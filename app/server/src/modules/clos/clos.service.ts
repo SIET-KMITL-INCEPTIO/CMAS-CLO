@@ -1,5 +1,5 @@
 import { BusinessRuleError, NotFoundError } from "../../lib/errors.js"
-import { computedCloWeights, near, round2 } from "../../lib/weights.js"
+import { computedCloWeights, near, round2, sameIds } from "../../lib/weights.js"
 import type { CloRepository, CloRow, ObjectiveRow } from "./clo.repository.js"
 import type {
   CreateCloInput,
@@ -108,7 +108,7 @@ export class CloService {
   async reorder(courseId: string, order: string[]) {
     const clos = await this.clos.listByCourse(courseId)
     const ids = new Set(clos.map((c) => c.id))
-    if (order.length !== ids.size || !order.every((id) => ids.has(id))) {
+    if (!sameIds(order, ids)) {
       throw new BusinessRuleError("ลำดับต้องมี CLO ของรายวิชานี้ครบทุกข้อ ข้อละครั้ง")
     }
     await this.clos.renumber(courseId, order)

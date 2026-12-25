@@ -179,7 +179,7 @@ PORT=3001
 CORS_ORIGIN="http://localhost:5173"
 
 # Rate limiting
-RATE_LIMIT_MAX=100
+RATE_LIMIT_MAX=1200
 RATE_LIMIT_WINDOW="1 minute"
 ```
 

@@ -1,3 +1,4 @@
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import type { Band, Grading, GradingBand } from "./grading.types.ts"
 import { rangeText } from "./ladder.ts"
 
@@ -34,7 +35,7 @@ export function BandsTable({
           )}
         </span>
       </div>
-      <div className="scroll-x">
+      <ScrollX label="ตารางช่วงเกรด">
         <table className="dt">
           <thead>
             <tr>
@@ -92,7 +93,7 @@ export function BandsTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
     </div>
   )
 }

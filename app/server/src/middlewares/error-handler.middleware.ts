@@ -13,7 +13,14 @@ import { Prisma } from "@prisma/client"
 import { AppError } from "../lib/errors.js"
 import { env } from "../lib/env.js"
 import { CourseNotFoundError } from "../modules/authorization/authorization.service.js"
-import { BAD_INPUT, badRequest, conflict, notFound, serverError } from "../lib/response.js"
+import {
+  BAD_INPUT,
+  badRequest,
+  conflict,
+  notFound,
+  serverError,
+  unavailable,
+} from "../lib/response.js"
 
 /** The framework's own 4xx, in Thai with what to do (NFR-10). */
 function clientErrorText(status: number) {
@@ -21,6 +28,31 @@ function clientErrorText(status: number) {
   if (status === 429) return "ส่งคำขอถี่เกินไป — รอสักครู่แล้วลองใหม่"
   if (status === 415 || status === 400) return BAD_INPUT
   return "คำขอนี้ทำไม่ได้ — โหลดหน้าใหม่แล้วลองอีกครั้ง"
+}
+
+/**
+ * No database connection to be had: unreachable (P1001, P1002), dropped (P1017),
+ * too many connections (P2037), or our own pool still full after its wait (P2024).
+ */
+const NO_CONNECTION = new Set(["P1001", "P1002", "P1017", "P2024", "P2037"])
+
+/**
+ * #133: Supabase's session pooler takes 15 clients in all; the next one is refused with
+ * EMAXCONNSESSION. Prisma has no code for that, so its message is read here — read, never
+ * logged or sent, as it can carry row values.
+ */
+function isDatabaseBusy(err: Error) {
+  if (!err.name.startsWith("PrismaClient")) return false
+  const code = prismaCode(err)
+  return (
+    (code !== null && NO_CONNECTION.has(code)) || /EMAXCONN|max clients reached/i.test(err.message)
+  )
+}
+
+/** Request errors carry `code`, start-up errors `errorCode`. */
+function prismaCode(err: Error): string | null {
+  const { code, errorCode } = err as { code?: unknown; errorCode?: unknown }
+  return typeof code === "string" ? code : typeof errorCode === "string" ? errorCode : null
 }
 
 export function errorHandler(
@@ -51,6 +83,11 @@ export function errorHandler(
   const status = (err as FastifyError).statusCode
   if (typeof status === "number" && status >= 400 && status < 500) {
     return reply.status(status).send({ success: false, message: clientErrorText(status) })
+  }
+
+  if (isDatabaseBusy(err)) {
+    request.log.error({ err: { name: err.name, code: prismaCode(err) } }, "no database connection")
+    return unavailable(reply, 5)
   }
 
   const isPrisma = err.name.startsWith("PrismaClient")

@@ -1,5 +1,5 @@
 import { BusinessRuleError, ConflictError, NotFoundError } from "../../lib/errors.js"
-import { computedCloWeights, groupKey, near, round2, sumBy } from "../../lib/weights.js"
+import { computedCloWeights, groupKey, near, round2, sameIds, sumBy } from "../../lib/weights.js"
 import type { ActivityRepository, ActivityRow } from "./activity.repository.js"
 import type {
   ActivityType,
@@ -214,7 +214,7 @@ export class ActivityService {
   /** Design #36: the list must be exactly this course's activities, each once. */
   async reorder(courseId: string, order: string[]) {
     const ids = new Set((await this.activities.orders(courseId)).map((o) => o.id))
-    if (order.length !== ids.size || !order.every((id) => ids.has(id))) {
+    if (!sameIds(order, ids)) {
       throw new BusinessRuleError("ลำดับต้องมีกิจกรรมของรายวิชานี้ครบทุกรายการ รายการละครั้ง")
     }
     await this.activities.reorder(order)

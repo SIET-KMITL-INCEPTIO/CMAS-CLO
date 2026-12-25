@@ -15,8 +15,11 @@ import {
 import { ChartHead, Hollow } from "../../components/page/Blocks.tsx"
 import { Chip } from "../../components/ui/Badges.tsx"
 import { TONE } from "../../components/ui/tone.ts"
+import { ScrollX } from "../../components/page/ScrollX.tsx"
 import { n2 } from "../clos/useClos.ts"
 import type { Attainment, CloAttainment } from "../dashboard/dashboard.types.ts"
+import { ChartTip } from "./ChartParts.tsx"
+import { AXIS_LINE, AXIS_TICK, HOVER_BAND } from "./chartTheme.ts"
 import { attainmentState } from "./overviewView.ts"
 
 /** CR-04: the CLO's verdict, said the same way on every page. */
@@ -119,25 +122,50 @@ export function CloAttainmentCard({
             {radar.length >= 3 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radar} outerRadius="72%">
-                  <PolarGrid />
-                  <PolarAngleAxis dataKey="clo" tick={{ fontSize: 12 }} />
+                  <PolarGrid stroke="var(--edge)" />
+                  <PolarAngleAxis dataKey="clo" tick={AXIS_TICK} />
                   <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-                  <Tooltip formatter={(v) => `${n2(Number(v))}% ผ่าน`} />
+                  <Tooltip
+                    cursor={AXIS_LINE}
+                    content={(p) => (
+                      <ChartTip<(typeof radar)[number]>
+                        active={p.active}
+                        payload={p.payload}
+                        title={(x) => x.clo}
+                        line={(v) => `ผ่าน ${n2(v)}%`}
+                      />
+                    )}
+                  />
                   <Radar dataKey="pass" stroke={TONE.ok.tx} fill={TONE.ok.bar} fillOpacity={0.35} />
                 </RadarChart>
               </ResponsiveContainer>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={radar}>
-                  <XAxis dataKey="clo" tick={{ fontSize: 12 }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
-                  <Tooltip formatter={(v) => `${n2(Number(v))}% ผ่าน`} />
+                  <XAxis dataKey="clo" tick={AXIS_TICK} axisLine={AXIS_LINE} tickLine={AXIS_LINE} />
+                  <YAxis
+                    domain={[0, 100]}
+                    tick={AXIS_TICK}
+                    axisLine={AXIS_LINE}
+                    tickLine={AXIS_LINE}
+                  />
+                  <Tooltip
+                    cursor={HOVER_BAND}
+                    content={(p) => (
+                      <ChartTip<(typeof radar)[number]>
+                        active={p.active}
+                        payload={p.payload}
+                        title={(x) => x.clo}
+                        line={(v) => `ผ่าน ${n2(v)}%`}
+                      />
+                    )}
+                  />
                   <Bar dataKey="pass" fill={TONE.ok.bar} />
                 </BarChart>
               </ResponsiveContainer>
             )}
           </div>
-          <div className="scroll-x min-w-0">
+          <ScrollX label="ตารางผู้ผ่านราย CLO" className="min-w-0">
             <table className="dt">
               <thead>
                 <tr>
@@ -174,7 +202,7 @@ export function CloAttainmentCard({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         </div>
       )}
     </div>
