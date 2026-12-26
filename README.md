@@ -116,6 +116,7 @@ Each app deploys independently. They share nothing but the API contract and
 | `npm run perf`                      | API speed test against NFR-01…03, with graphs (needs Docker)   |
 | `npm run perf:my`                   | Speed cases you write in `scripts/perf-my-tests.py`, graphed   |
 | `npm run perf:pages`                | First visit vs reload of each page in a real browser, graphed  |
+| `npm run perf:flow`                 | Whole workflow at 50/200/500 students on Supabase, graphed     |
 | `npm run lint` / `lint:fix`         | ESLint across both workspaces                                  |
 | `npm run typecheck`                 | TypeScript, including test files                               |
 | `npm run format` / `format:check`   | Prettier (code only — `docs/` is excluded)                     |

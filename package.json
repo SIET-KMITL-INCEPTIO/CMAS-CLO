@@ -45,7 +45,8 @@
     "test:e2e:local": "node scripts/e2e-local.mjs",
     "perf": "python scripts/perf-test.py",
     "perf:my": "python scripts/perf-my-tests.py",
-    "perf:pages": "python scripts/perf-pages.py"
+    "perf:pages": "python scripts/perf-pages.py",
+    "perf:flow": "python scripts/perf-workflow.py"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
