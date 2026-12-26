@@ -34,6 +34,7 @@
     "db:format": "prisma format --schema=database/schema.prisma",
     "db:validate": "prisma validate --schema=database/schema.prisma",
     "db:seed": "tsx database/seed.ts",
+    "db:seed:manual": "tsx database/seed-manual.ts",
     "docker:up": "docker compose up",
     "docker:build": "docker compose up --build",
     "docker:down": "docker compose down",
