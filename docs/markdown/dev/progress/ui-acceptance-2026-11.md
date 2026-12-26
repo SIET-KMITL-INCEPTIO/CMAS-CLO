@@ -4,7 +4,7 @@ See also: [[ui-ux-completion-plan]] · [[system-test-plan]] · [[prototype-to-ap
 
 > **สร้าง:** 2026-11-19 · **ช่วง:** P4 ของ [[ui-ux-completion-plan]]
 > **วิธีอ่าน:** ✅ = มี test อัตโนมัติที่ล้มได้ (ชื่อไฟล์อยู่ในคอลัมน์ "ตรวจด้วย") · ⏳ = ยังไม่ได้ตรวจ ต้องเปิดเทียบกับ `index-q.html` บน seed เดียวกัน · ❌ = ตรวจแล้วไม่ผ่าน
-> ข้อ UI-1…UI-8 ตาม [[system-test-plan]] §5.8 · ผลของ axe แยกตามหน้าอยู่ใน `e2e/a11y-baseline.json` (P0)
+> ข้อ UI-1…UI-8 ตาม [[system-test-plan]] §5.8 · ผลของ axe แยกตามหน้าอยู่ใน `test/e2e/a11y-baseline.json` (P0)
 
 ## 1. สิ่งที่ตรวจอัตโนมัติแล้ว
 
@@ -12,11 +12,11 @@ See also: [[ui-ux-completion-plan]] · [[system-test-plan]] · [[prototype-to-ap
 |---|---|---|---|
 | UI-2 | ไม่มี hex นอก chrome ที่มืดตลอด · `faint` ไม่ใช่สีข้อความ | `app/client/src/styles/theme.test.ts` (P1) | ✅ เมื่อ P1 merge |
 | UI-6 (contrast) | คู่สีข้อความทุกคู่ ≥ 4.5:1 ทั้งสองธีม | `app/client/src/styles/contrast.test.ts` (P0 + P1) | ✅ เมื่อ P1 merge |
-| UI-6 (axe) | 11 หน้า × สว่าง/มืด 1280 · สว่าง 375 ไม่มี violation ระดับ serious/critical นอก baseline | `e2e/tests/a11y.spec.ts` (P0) | baseline: ทุกหน้ายังมี `color-contrast` จนกว่า P1 merge |
-| UC 1.1 | ADMIN เพิ่มบัญชีจากหน้าผู้ใช้ · อีเมลซ้ำแสดงข้อความข้างช่อง | `e2e/tests/acceptance.spec.ts` | ✅ |
-| UC 2.9 | ยกโครงทั้งชั้นปีจากหน้ารายวิชา · วิชานอกแผนไม่ถูกติ๊กเอง · ไม่คัดลอกนักศึกษา | `e2e/tests/acceptance.spec.ts` | ✅ |
-| UC 6.4 · 7.4 | ส่งออกคะแนนและรายชื่อจากหน้านักศึกษา | `e2e/tests/acceptance.spec.ts` | ✅ |
-| UC 5.3 · FR-88 | histogram ใช้ bin จาก server 10 ช่อง | `e2e/tests/acceptance.spec.ts` | ✅ |
+| UI-6 (axe) | 11 หน้า × สว่าง/มืด 1280 · สว่าง 375 ไม่มี violation ระดับ serious/critical นอก baseline | `test/e2e/tests/a11y.spec.ts` (P0) | baseline: ทุกหน้ายังมี `color-contrast` จนกว่า P1 merge |
+| UC 1.1 | ADMIN เพิ่มบัญชีจากหน้าผู้ใช้ · อีเมลซ้ำแสดงข้อความข้างช่อง | `test/e2e/tests/acceptance.spec.ts` | ✅ |
+| UC 2.9 | ยกโครงทั้งชั้นปีจากหน้ารายวิชา · วิชานอกแผนไม่ถูกติ๊กเอง · ไม่คัดลอกนักศึกษา | `test/e2e/tests/acceptance.spec.ts` | ✅ |
+| UC 6.4 · 7.4 | ส่งออกคะแนนและรายชื่อจากหน้านักศึกษา | `test/e2e/tests/acceptance.spec.ts` | ✅ |
+| UC 5.3 · FR-88 | histogram ใช้ bin จาก server 10 ช่อง | `test/e2e/tests/acceptance.spec.ts` | ✅ |
 | แป้นพิมพ์ลัด | `?` เปิด · Esc ปิด · ไม่แย่ง `?` จากช่องกรอก | `acceptance.spec.ts` · `shortcuts.test.ts` | ✅ |
 
 ## 2. เช็กลิสต์รายหน้า

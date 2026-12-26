@@ -71,7 +71,7 @@ See also: [[finish-plan-2026-11]] · [[frontend-plan]] · [[system-test-plan]] �
 ### 2.5 เครื่องมือทดสอบ UI
 
 - client มี test 12 ไฟล์ — เป็น test ของฟังก์ชันคำนวณ **ไม่มี test ของ component เลย** (ไม่มี `@testing-library/react`)
-- Playwright มี 2 กรณีในเบราว์เซอร์ (`e2e/tests/browser.spec.ts`) · **ไม่มี axe** · ไม่มี `eslint-plugin-jsx-a11y`
+- Playwright มี 2 กรณีในเบราว์เซอร์ (`test/e2e/tests/browser.spec.ts`) · **ไม่มี axe** · ไม่มี `eslint-plugin-jsx-a11y`
 - ขนาดตัวอักษรเป็น `text-[Npx]` 214 จุด — การตั้งค่าขนาดตัวอักษรของแอป (`data-scale`) ต้องตรวจว่ายังขยายตามได้
 
 ## 3. ลำดับงาน — หนึ่งช่วง = หนึ่ง branch จาก `develop`

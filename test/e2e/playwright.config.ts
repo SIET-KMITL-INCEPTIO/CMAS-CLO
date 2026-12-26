@@ -10,8 +10,12 @@ import { defineConfig, devices } from "@playwright/test"
  *
  * Plan: docs/markdown/dev/planning/ci-cd-plan.md §5.5
  */
-const SERVER = "http://localhost:3001"
-const CLIENT = "http://localhost:5173"
+// test/e2e/run-local.mjs moves both ports, so a run never reaches the `npm run dev` server.
+const SERVER_PORT = process.env.E2E_SERVER_PORT ?? "3001"
+const CLIENT_PORT = process.env.E2E_CLIENT_PORT ?? "5173"
+const CLIENT_DIST = process.env.E2E_CLIENT_DIST ?? "dist"
+const SERVER = `http://localhost:${SERVER_PORT}`
+const CLIENT = `http://localhost:${CLIENT_PORT}`
 const CI = Boolean(process.env.CI)
 
 const inherited = Object.fromEntries(
@@ -34,23 +38,25 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"], channel: process.env.E2E_CHANNEL } },
+  ],
   webServer: [
     {
       command: "node app/server/dist/index.js",
-      cwd: "..",
+      cwd: "../..",
       url: `${SERVER}/api/v1/health`,
       // "test", not "production": production refuses a DATABASE_URL without
       // sslmode and a CORS_ORIGIN that isn't https (env.schema.ts), and the CI
       // Postgres and localhost have neither. The code under test is still the
       // compiled dist/.
-      env: { ...inherited, NODE_ENV: "test", PORT: "3001" },
+      env: { ...inherited, NODE_ENV: "test", PORT: SERVER_PORT },
       reuseExistingServer: !CI,
       timeout: 60_000,
     },
     {
-      command: "npm run preview -w app/client -- --port 5173 --strictPort",
-      cwd: "..",
+      command: `npm run preview -w app/client -- --port ${CLIENT_PORT} --strictPort --outDir ${CLIENT_DIST}`,
+      cwd: "../..",
       url: CLIENT,
       reuseExistingServer: !CI,
       timeout: 60_000,

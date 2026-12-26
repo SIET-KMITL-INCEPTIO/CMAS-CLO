@@ -134,7 +134,9 @@ for (const target of PAGES) {
       record(key, result)
       if (UPDATE) return
 
-      expect(result, `${key}: compare with e2e/a11y-baseline.json`).toEqual(baseline[key] ?? [])
+      expect(result, `${key}: compare with test/e2e/a11y-baseline.json`).toEqual(
+        baseline[key] ?? [],
+      )
     })
   }
 }
