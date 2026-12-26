@@ -1,11 +1,11 @@
 /**
- * Database side of the workflow speed test (scripts/perf-workflow.py), which
+ * Database side of the workflow speed test (test/performance/perf-workflow.py), which
  * runs this file itself. The app has no "delete account" (it only suspends), so
  * the accounts a run created are removed here.
  *
- *   tsx database/flow-db.ts ping          # round trip of one query, as JSON
- *   tsx database/flow-db.ts clean <run>   # remove one run's rows, print what was left
- *   tsx database/flow-db.ts clean all     # remove every run's rows (after a killed run)
+ *   tsx test/performance/data/flow-db.ts ping          # round trip of one query, as JSON
+ *   tsx test/performance/data/flow-db.ts clean <run>   # remove one run's rows, print what was left
+ *   tsx test/performance/data/flow-db.ts clean all     # remove every run's rows (after a killed run)
  *
  * Touches only accounts under DOMAIN and courses named FLOW-* taught by them,
  * so it can share a database with real courses.
@@ -56,7 +56,7 @@ async function main() {
   if (mode === "ping") console.log(JSON.stringify(await ping()))
   else if (mode === "clean" && run && /^(all|[0-9a-f]{6})$/.test(run))
     console.log(JSON.stringify(await clean(run)))
-  else throw new Error("usage: tsx database/flow-db.ts ping | clean <run>|all")
+  else throw new Error("usage: tsx test/performance/data/flow-db.ts ping | clean <run>|all")
 }
 
 main()

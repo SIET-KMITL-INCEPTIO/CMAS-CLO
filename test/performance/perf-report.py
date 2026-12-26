@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """สร้างกราฟ PNG และ report.html จากผลของ perf-test.py (ไม่ต้องวัดใหม่)
 
-    python scripts/perf-report.py reports/perf/<เวลา>
+    python test/performance/perf-report.py reports/perf/<เวลา>
 """
 import csv
 import html

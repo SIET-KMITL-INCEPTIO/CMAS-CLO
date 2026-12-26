@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { createRequire } from "node:module"
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test"
 import { API, prisma } from "../support/session"
 import { recordTraffic } from "../support/traffic"
 
@@ -13,7 +13,7 @@ import { recordTraffic } from "../support/traffic"
  *
  *   npm run test:e2e:local -- journey
  */
-const XLSX = createRequire(path.resolve(__dirname, "../../app/server/package.json"))(
+const XLSX = createRequire(path.resolve(__dirname, "../../../app/server/package.json"))(
   "xlsx",
 ) as typeof import("xlsx")
 
@@ -29,7 +29,32 @@ test.afterAll(async () => {
   await prisma.$disconnect()
 })
 
-/** Runs `action` and returns the answer to the write it causes. */
+/**
+ * Counts the API requests in flight from now on; the result waits until they are done.
+ * A save reloads the lists on the page, and without the wait the next form can open on
+ * the old ones. Not "networkidle": the live-update stream (/events) never ends.
+ */
+function watchReloads(page: Page) {
+  const busy = new Set<Request>()
+  let lastChange = Date.now()
+  const start = (r: Request) => {
+    if (!r.url().startsWith(API) || r.url().endsWith("/events")) return
+    busy.add(r)
+    lastChange = Date.now()
+  }
+  const end = (r: Request) => {
+    if (busy.delete(r)) lastChange = Date.now()
+  }
+  page.on("request", start).on("requestfinished", end).on("requestfailed", end)
+  return async () => {
+    const deadline = Date.now() + 5_000
+    while ((busy.size > 0 || Date.now() - lastChange < 200) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    page.off("request", start).off("requestfinished", end).off("requestfailed", end)
+  }
+}
+
+/** Runs `action`, waits for the reload after it, and returns the answer to the write it causes. */
 async function write(
   page: Page,
   method: string,
@@ -40,8 +65,10 @@ async function write(
   const answer = page.waitForResponse(
     (r) => r.request().method() === method && url.test(r.url().replace(API, "")),
   )
+  const reloaded = watchReloads(page)
   await action()
   const res = await answer
+  await reloaded()
   if (status) expect(res.status(), `${method} ${res.url()}`).toBe(status)
   else expect(res.ok(), `${method} ${res.url()} → ${res.status()}`).toBe(true)
   return res
@@ -213,11 +240,19 @@ test("a course from sign-in to deletion", async ({ page }) => {
         await write(page, "DELETE", /\/clos\//, () =>
           button(dialog(page, /ลบ CLO/), "ลบ CLO").click(),
         )
-        for (const [name, method] of [
-          ["เลื่อน CLO 1 ลง", "PATCH"],
-          ["เลื่อน CLO 1 ลง", "PATCH"],
-        ] as const)
-          await write(page, method, /\/clos\/reorder$/, () => button(page, name).click())
+        // The rows renumber as they move, so wait for the new order before the next click.
+        const order = page.getByRole("main").getByText(/หลักการได้$/)
+        const [first, second] = ["อธิบายหลักการได้", "ประยุกต์ใช้หลักการได้"]
+        await expect(order).toHaveText([first, second])
+        for (const expected of [
+          [second, first],
+          [first, second],
+        ]) {
+          await write(page, "PATCH", /\/clos\/reorder$/, () =>
+            button(page, "เลื่อน CLO 1 ลง").click(),
+          )
+          await expect(order).toHaveText(expected)
+        }
 
         const mark = page.getByLabel("เกณฑ์ผ่าน CLO ของรายวิชา (%)")
         await mark.fill("55")

@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const SERVER_PORT = "3191"
 const CLIENT_PORT = "5191"
 // Under node_modules: ignored by git and every linter.
@@ -75,7 +75,7 @@ try {
     }),
   ])
   const tests = spawnSync(
-    "npx playwright test -c e2e/playwright.config.ts " + process.argv.slice(2).join(" "),
+    "npx playwright test -c test/e2e/playwright.config.ts " + process.argv.slice(2).join(" "),
     {
       cwd: root,
       shell: true,

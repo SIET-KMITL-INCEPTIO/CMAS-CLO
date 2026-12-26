@@ -25,7 +25,7 @@ def _load(file):
 
 
 perf, report = _load('perf-test'), _load('perf-report')
-SIZES = ('50', '200', '500')  # database/seed-perf.ts
+SIZES = ('50', '200', '500')  # test/performance/data/seed-perf.ts
 TESTS = []
 
 

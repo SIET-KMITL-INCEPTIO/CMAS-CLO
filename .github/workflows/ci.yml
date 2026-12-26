@@ -303,8 +303,8 @@ jobs:
         with:
           name: playwright-report
           path: |
-            e2e/playwright-report
-            e2e/test-results
+            test/e2e/playwright-report
+            test/e2e/test-results
           retention-days: 7
 
   docker:

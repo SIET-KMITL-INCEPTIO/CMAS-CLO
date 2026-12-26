@@ -13,7 +13,7 @@ type Call = {
   response: unknown
 }
 
-const OUT = path.resolve(__dirname, "../../reports/journey")
+const OUT = path.resolve(__dirname, "../../../reports/journey")
 const SECRET = /token|deviceCode|userCode/i
 
 /** Tokens never reach the report, and a long list is cut to its first items. */
@@ -78,7 +78,11 @@ export function recordTraffic(page: Page) {
     step: (name: string) => (step = name),
     /** One file per part; the page is rebuilt from every part there is. */
     async save(name: string) {
-      await Promise.allSettled(pending)
+      // A page that navigates away can leave a body that never arrives; don't wait for it.
+      await Promise.race([
+        Promise.allSettled(pending),
+        new Promise((resolve) => setTimeout(resolve, 5_000)),
+      ])
       mkdirSync(OUT, { recursive: true })
       writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify(calls, null, 2))
       const all = readdirSync(OUT)

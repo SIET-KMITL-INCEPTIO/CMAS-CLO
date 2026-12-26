@@ -10,7 +10,7 @@ import { defineConfig, devices } from "@playwright/test"
  *
  * Plan: docs/markdown/dev/planning/ci-cd-plan.md §5.5
  */
-// scripts/e2e-local.mjs moves both ports, so a run never reaches the `npm run dev` server.
+// test/e2e/run-local.mjs moves both ports, so a run never reaches the `npm run dev` server.
 const SERVER_PORT = process.env.E2E_SERVER_PORT ?? "3001"
 const CLIENT_PORT = process.env.E2E_CLIENT_PORT ?? "5173"
 const CLIENT_DIST = process.env.E2E_CLIENT_DIST ?? "dist"
@@ -44,7 +44,7 @@ export default defineConfig({
   webServer: [
     {
       command: "node app/server/dist/index.js",
-      cwd: "..",
+      cwd: "../..",
       url: `${SERVER}/api/v1/health`,
       // "test", not "production": production refuses a DATABASE_URL without
       // sslmode and a CORS_ORIGIN that isn't https (env.schema.ts), and the CI
@@ -56,7 +56,7 @@ export default defineConfig({
     },
     {
       command: `npm run preview -w app/client -- --port ${CLIENT_PORT} --strictPort --outDir ${CLIENT_DIST}`,
-      cwd: "..",
+      cwd: "../..",
       url: CLIENT,
       reuseExistingServer: !CI,
       timeout: 60_000,

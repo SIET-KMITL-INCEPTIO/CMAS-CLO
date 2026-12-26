@@ -13,12 +13,12 @@ app/server/dist/
 # Test output (Vitest coverage, Playwright, Stryker). A pattern with a slash in
 # the middle is anchored to the repo root, hence **/ for the per-workspace ones.
 coverage/
-e2e/test-results/
-e2e/playwright-report/
+test/e2e/test-results/
+test/e2e/playwright-report/
 **/reports/mutation/
 # Speed-test runs (npm run perf)
 reports/perf/
-# Request/response record of the walkthrough (e2e/tests/journey.spec.ts)
+# Request/response record of the walkthrough (test/e2e/tests/journey.spec.ts)
 reports/journey/
 .stryker-tmp/
 

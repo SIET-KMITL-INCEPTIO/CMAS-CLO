@@ -26,7 +26,7 @@ const PAGES = [
 const prisma = new PrismaClient()
 const base64url = (value) => Buffer.from(value).toString("base64url")
 
-/** A signed-in browser session, the way e2e/support/session.ts makes one. */
+/** A signed-in browser session, the way test/e2e/support/session.ts makes one. */
 async function signIn(context) {
   const now = Math.floor(Date.now() / 1000)
   const body = [

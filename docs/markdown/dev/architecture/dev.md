@@ -63,7 +63,7 @@ See also: [[Schema]] · [[Summary Project]] · [[website final]] · [[concept-cl
 | Monorepo              | npm workspaces            | —                        | **Not pnpm** — see §15                                        |
 | Linting               | ESLint 10 + typescript-eslint | latest              | Flat config, both apps                                         |
 | Formatting            | Prettier                  | 3.x                      | `npm run format:check` · **ข้าม `docs/` ทั้งโฟลเดอร์** (ดู `.prettierignore`) |
-| Testing               | Vitest · Playwright · Stryker | 3.x · 1.x · 9.x      | Vitest ทั้งสองฝั่ง (coverage threshold บังคับ) · Playwright smoke ใน `e2e/` · Stryker (mutation) ฝั่ง server |
+| Testing               | Vitest · Playwright · Stryker | 3.x · 1.x · 9.x      | Vitest ทั้งสองฝั่ง (coverage threshold บังคับ) · Playwright smoke ใน `test/e2e/` · Stryker (mutation) ฝั่ง server |
 | CI/CD                 | GitHub Actions            | —                        | `.github/workflows/ci.yml` (ปิดท้ายด้วย `CI gate`) · `nightly.yml` · แผน: [[ci-cd-plan]] |
 | Hosting API           | Railway / Fly.io          | —                        |                                                                |
 | Hosting Web           | Vercel                    | —                        |                                                                |

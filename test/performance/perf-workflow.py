@@ -47,7 +47,7 @@ perf, report = _load('perf-test'), _load('perf-report')
 plt = report.plt
 
 SIZES = (50, 200, 500)
-CLOS, ACTIVITIES, MAX_SCORE = 5, 20, 10  # เท่ากับ database/seed-perf.ts
+CLOS, ACTIVITIES, MAX_SCORE = 5, 20, 10  # เท่ากับ test/performance/data/seed-perf.ts
 DELETES = 5  # ลบทีละรายการอย่างละเท่านี้ทุกขนาด ที่เหลือหายไปพร้อมรายวิชา
 GIVE_UP = 3  # ล้มติดกันเท่านี้ = ระบบใช้ไม่ได้ ไม่ใช่สะดุดชั่วคราว
 CLEAN_TRIES = 4
@@ -74,7 +74,7 @@ LIMITS = [
 
 
 def flow_db(db_url, *args):
-    out = perf.run([perf.tool('npx'), 'tsx', 'database/flow-db.ts', *args],
+    out = perf.run([perf.tool('npx'), 'tsx', 'test/performance/data/flow-db.ts', *args],
                    env={**os.environ, 'DATABASE_URL': db_url})
     return json.loads(out.strip().splitlines()[-1])
 

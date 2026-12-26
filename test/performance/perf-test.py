@@ -39,7 +39,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 PORT = 3190
 API = '/api/v1'
 IMAGE = 'postgres:17'  # รุ่นหลักเดียวกับ Supabase
@@ -115,7 +115,7 @@ def env_database_url():
 
 
 def seed(db_url, mode):
-    out = run([tool('npx'), 'tsx', 'database/seed-perf.ts', mode],
+    out = run([tool('npx'), 'tsx', 'test/performance/data/seed-perf.ts', mode],
               env={**os.environ, 'DATABASE_URL': db_url})
     return json.loads(out.strip().splitlines()[-1]) if mode == 'up' else None
 
@@ -151,7 +151,8 @@ def prepared_database(kind, connections=None):
 def run_facts(started, kind, connections=None):
     """เงื่อนไขของรอบนี้ ที่หัวรายงาน"""
     commit = run([tool('git'), 'rev-parse', '--short', 'HEAD']).strip()
-    dirty = bool(run([tool('git'), 'status', '--porcelain', '--', 'app/server', 'database']).strip())
+    dirty = bool(run([tool('git'), 'status', '--porcelain', '--', 'app/server', 'database',
+                      'test/performance/data']).strip())
     return {'startedAt': started.isoformat(timespec='seconds'), 'commit': commit, 'dirty': dirty,
             'db': (f'{IMAGE} (Docker เครื่องเดียวกัน)' if kind == 'docker'
                    else 'DATABASE_URL ของเครื่องนี้')
@@ -212,7 +213,7 @@ class Server:
 # ── HTTP ─────────────────────────────────────────────────────────────────
 
 def access_token(user_id, secret):
-    """HS256 รูปเดียวกับ app/server/src/lib/jwt.ts (แบบเดียวกับ e2e/support/session.ts)"""
+    """HS256 รูปเดียวกับ app/server/src/lib/jwt.ts (แบบเดียวกับ test/e2e/support/session.ts)"""
     def part(raw):
         return base64.urlsafe_b64encode(raw).rstrip(b'=')
     now = int(time.time())
@@ -344,6 +345,8 @@ def measure_load(token, course, steps, seconds):
 
 
 def count_queries(server, client, courses):
+    # คำขอแรกหลังเซิร์ฟเวอร์เริ่มมี query ของการเริ่มระบบปนมา จึงยิงทิ้งหนึ่งครั้งก่อนนับ
+    client.must('GET', ENDPOINTS[0][1].format(c=next(iter(courses.values()))))
     counts, before = {}, server.settled_queries()
     for name, path, *_ in ENDPOINTS:
         counts[name] = {}
@@ -437,7 +440,7 @@ def main():
         writer.writerows((p, n, u, f'{ms:.2f}', s) for p, n, u, ms, s in rows)
     (out / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n',
                                       encoding='utf-8')
-    subprocess.run([sys.executable, str(ROOT / 'scripts/perf-report.py'), str(out)], check=True)
+    subprocess.run([sys.executable, str(ROOT / 'test/performance/perf-report.py'), str(out)], check=True)
     failed = ([r['name'] for r in summary['nfr'] if not r['pass']]
               + [f'{q["name"]} (N+1)' for q in summary['queries'] if not q['pass']]
               + [f'{s["users"]} คน (ผิดพลาด {s["errors"]})' for s in summary['load'] if s['errors']])

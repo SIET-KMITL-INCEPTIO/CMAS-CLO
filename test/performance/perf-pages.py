@@ -114,7 +114,7 @@ def main():
             with perf.Server(db_url, secret, 'test', out / 'server.log'), preview():
                 perf.phase('วัดในเบราว์เซอร์')
                 done = subprocess.run(
-                    [perf.tool('node'), 'scripts/perf-pages.mjs'], cwd=perf.ROOT,
+                    [perf.tool('node'), 'test/performance/perf-pages.mjs'], cwd=perf.ROOT,
                     stdout=subprocess.PIPE, text=True, encoding='utf-8', check=True,
                     env={**os.environ, 'DATABASE_URL': db_url, 'JWT_SECRET': secret,
                          'PERF_CLIENT': CLIENT, 'PERF_USER': data['userId'],

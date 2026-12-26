@@ -1,16 +1,16 @@
 /**
- * Data for the speed test (scripts/perf-test.py), which runs this file itself:
+ * Data for the speed test (test/performance/perf-test.py), which runs this file itself:
  * one instructor and three courses of 50, 200 and 500 students, each with
  * 20 activities and every score filled in.
  *
- *   tsx database/seed-perf.ts up     # (re)create, prints the ids as one JSON line
- *   tsx database/seed-perf.ts down   # remove everything `up` and the test wrote
+ *   tsx test/performance/data/seed-perf.ts up     # (re)create, prints the ids as one JSON line
+ *   tsx test/performance/data/seed-perf.ts down   # remove everything `up` and the test wrote
  *
  * Touches only the courses whose code is listed below and are taught by the
  * test instructor, so it can share a database with real courses.
  */
 import { ActivityType, AssessmentMethod, PrismaClient, Role } from "@prisma/client"
-import { defaultBands } from "../app/server/src/lib/grade-ladder.js"
+import { defaultBands } from "../../../app/server/src/lib/grade-ladder.js"
 
 const prisma = new PrismaClient()
 
@@ -124,7 +124,7 @@ async function main() {
   const mode = process.argv[2]
   if (mode === "up") await up()
   else if (mode === "down") await down()
-  else throw new Error("usage: tsx database/seed-perf.ts up|down")
+  else throw new Error("usage: tsx test/performance/data/seed-perf.ts up|down")
 }
 
 main()

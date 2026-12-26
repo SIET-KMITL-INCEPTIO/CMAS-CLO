@@ -17,7 +17,7 @@
     "start": "npm run start -w app/server",
     "lint": "npm run lint -w app/client && npm run lint -w app/server",
     "lint:fix": "npm run lint -w app/client -- --fix && npm run lint -w app/server -- --fix",
-    "typecheck": "npm run typecheck -w app/client && npm run typecheck -w app/server && tsc -p e2e/tsconfig.json",
+    "typecheck": "npm run typecheck -w app/client && npm run typecheck -w app/server && tsc -p test/e2e/tsconfig.json",
     "test": "npm run test -w app/client && npm run test -w app/server",
     "test:watch": "npm run test:watch -w app/server",
     "test:coverage": "npm run test:coverage -w app/client && npm run test:coverage -w app/server",
@@ -41,12 +41,12 @@
     "docs:links": "python scripts/check-doc-links.py",
     "setup": "node scripts/setup.mjs",
     "test:unit": "npm run test:coverage -w app/client && npm run test:unit -w app/server -- --coverage",
-    "test:e2e": "playwright test -c e2e/playwright.config.ts",
-    "test:e2e:local": "node scripts/e2e-local.mjs",
-    "perf": "python scripts/perf-test.py",
-    "perf:my": "python scripts/perf-my-tests.py",
-    "perf:pages": "python scripts/perf-pages.py",
-    "perf:flow": "python scripts/perf-workflow.py"
+    "test:e2e": "playwright test -c test/e2e/playwright.config.ts",
+    "test:e2e:local": "node test/e2e/run-local.mjs",
+    "perf": "python test/performance/perf-test.py",
+    "perf:my": "python test/performance/perf-my-tests.py",
+    "perf:pages": "python test/performance/perf-pages.py",
+    "perf:flow": "python test/performance/perf-workflow.py"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

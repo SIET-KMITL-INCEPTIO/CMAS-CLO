@@ -38,7 +38,7 @@ Ports: client `5173`, server `3001`. Launch configs are in `.claude/launch.json`
 app/client/src/features/<name>/   Page.page.tsx · Component.tsx · useXxx.ts · xxx.api.ts · xxx.types.ts
 app/server/src/modules/<name>/    xxx.route.ts · xxx.controller.ts · xxx.service.ts · model.repository.ts · xxx.validator.ts
 database/                         schema.prisma · migrations/ · seed.ts
-e2e/                              Playwright smoke on the production build (needs a throwaway Postgres)
+test/                             e2e/ (Playwright on the production build, needs a throwaway Postgres) · performance/ (npm run perf*); see test/README.md
 docs/                             markdown/ (source) · index-q/ (hand-written HTML: prototype, reports) · reference/ · diagrams/ (by type) · excel/ (by purpose) · pdf/
 scripts/                          setup.mjs · build-*.py (diagram/workbook generators) · check-*.{py,js}
 ```
@@ -46,7 +46,7 @@ scripts/                          setup.mjs · build-*.py (diagram/workbook gene
 - **Same feature name on both sides.** `features/clos/` ↔ `modules/clos/`.
 - A file moves to shared `components/`, `hooks/`, `lib/`, `types/` only when a second feature uses it.
 - Server files are `kebab-case.<layer>.ts`. Client files follow React casing (`PascalCase.tsx`, `useX.ts`, `camelCase.api.ts`).
-- Tests sit next to the file they cover (`x.test.ts`).
+- Unit tests sit next to the file they cover (`x.test.ts`). Whole-system tests go in `test/`.
 
 ## Rules that matter
 
