@@ -36,7 +36,7 @@ Then fill in the `.env` files and go:
 # app/server/.env:                  GOOGLE_CLIENT_ID, ADMIN_EMAILS=you@example.com
 # app/client/.env:                  VITE_GOOGLE_CLIENT_ID (same OAuth client)
 npm run db:migrate:dev    # apply the schema
-npm run db:seed           # sample course + the 4 demo courses of index-q.html
+npm run db:seed           # one sample course
 npm run dev               # client :5173 + server :3001
 ```
 
@@ -126,6 +126,7 @@ Each app deploys independently. They share nothing but the API contract and
 | `npm run db:migrate:dev`            | Create + apply a migration                                   |
 | `npm run db:migrate:deploy`         | Apply migrations in production                               |
 | `npm run db:seed`                   | Load sample data (refuses to run with `NODE_ENV=production`) |
+| `npm run db:seed:manual`            | Add the user manual's sample course                          |
 | `npm run db:studio`                 | Prisma Studio GUI on :5555                                   |
 | `npm run db:format` / `db:validate` | Format / validate `schema.prisma`                            |
 
