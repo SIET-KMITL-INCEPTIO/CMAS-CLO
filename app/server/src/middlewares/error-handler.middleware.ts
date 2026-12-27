@@ -7,6 +7,8 @@
  * on every failed request (NFR-08). So only the error's name and code are
  * logged; pino adds the request id, which is enough to find the request.
  */
+import { STATUS_CODES } from "node:http"
+import type { Socket } from "node:net"
 import type { FastifyError, FastifyReply, FastifyRequest } from "fastify"
 import { ZodError } from "zod"
 import { Prisma } from "@prisma/client"
@@ -25,6 +27,7 @@ import {
 /** The framework's own 4xx, in Thai with what to do (NFR-10). */
 function clientErrorText(status: number) {
   if (status === 413) return "ไฟล์หรือข้อมูลที่ส่งมีขนาดใหญ่เกินไป — ลดขนาดแล้วลองใหม่"
+  if (status === 408) return "ส่งคำขอนานเกินไป — ตรวจอินเทอร์เน็ตแล้วลองใหม่"
   if (status === 429) return "ส่งคำขอถี่เกินไป — รอสักครู่แล้วลองใหม่"
   if (status === 415 || status === 400) return BAD_INPUT
   return "คำขอนี้ทำไม่ได้ — โหลดหน้าใหม่แล้วลองอีกครั้ง"
@@ -116,4 +119,38 @@ export function errorHandler(
     "unhandled error",
   )
   return serverError(reply)
+}
+
+/**
+ * An address the router itself refuses, before any hook or handler: Fastify
+ * would answer with its own English body (#189). An id too long to be one is
+ * the same 404 as any other id that is not there (A-13).
+ */
+export function frameworkErrorHandler(
+  err: FastifyError,
+  request: FastifyRequest,
+  reply: FastifyReply,
+) {
+  if (err.code === "FST_ERR_MAX_PARAM_LENGTH") return notFound(reply)
+  return errorHandler(err, request, reply)
+}
+
+/**
+ * Bytes that never became a request: not HTTP, headers over the limit, too slow.
+ * There is no reply object, so the response is written by hand. Otherwise the
+ * same steps as Fastify's own handler.
+ */
+export function clientErrorHandler(err: Error & { code?: string }, socket: Socket) {
+  if (err.code === "ECONNRESET" || socket.destroyed) return
+  const status =
+    err.code === "ERR_HTTP_REQUEST_TIMEOUT" ? 408 : err.code === "HPE_HEADER_OVERFLOW" ? 431 : 400
+  const body = JSON.stringify({ success: false, message: clientErrorText(status) })
+  if (socket.writable) {
+    socket.write(
+      `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n` +
+        `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+        `Content-Type: application/json; charset=utf-8\r\n\r\n${body}`,
+    )
+  }
+  socket.destroy(err)
 }
