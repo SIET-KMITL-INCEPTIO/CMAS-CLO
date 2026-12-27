@@ -7,7 +7,9 @@ export const gradeBandsSchema = z
     passCriteria: z.number().min(0).max(100).optional(),
     bands: z
       .array(
-        z.object({ grade: z.string().trim().min(1).max(4), minValue: z.number().min(0) }).strict(),
+        z
+          .object({ grade: z.string().trim().min(1).max(4), minValue: z.number().min(0).max(1000) })
+          .strict(),
       )
       .min(1)
       .max(20),

@@ -60,8 +60,14 @@ export type SampleIds = Record<
 export type Sample = {
   /** A valid value for every query field the route reads. */
   query?: Record<string, string>
-  /** A valid JSON body. A POST, PUT or PATCH has this, `file` or `noBody`. */
+  /** A valid JSON body with every field the route takes. A POST, PUT or PATCH has this, `file` or `noBody`. */
   json?: Record<string, unknown>
+  /** Fields of `json` that may be left out, as paths: "weight", "scores.0.reason". */
+  optional?: string[]
+  /** Fields of `json` that may be null. */
+  nullable?: string[]
+  /** Text fields of `json` that may be empty. */
+  emptyOk?: string[]
   /** The body may be left out. */
   bodyOptional?: true
   /** Takes one .xlsx upload instead of JSON. */
@@ -79,6 +85,46 @@ const TOKEN_43 = "a".repeat(43)
 const paging = { page: "1", perPage: "20" }
 const confirm = { confirm: "true" }
 
+const courseFields = {
+  code: "TEST-SAMPLE",
+  name: "รายวิชา",
+  nameEn: "Course",
+  semester: 1,
+  year: 2569,
+  section: "02",
+  credits: 3,
+  lectureHours: 3,
+  practiceHours: 0,
+  selfStudyHours: 6,
+  // The one scale that takes a pass mark of its own.
+  gradeScale: "PASS_FAIL",
+  gradeMethod: "CRITERION_REFERENCED",
+  passCriteria: 50,
+  cloPassMark: 60,
+  classTarget: 80,
+}
+const cloFields = {
+  number: 2,
+  description: "อธิบายได้",
+  weight: 0,
+  bloomLevel: "APPLY",
+  levelSource: "MANUAL",
+  soloLevel: "DEEP",
+}
+const objectiveFields = { number: 2, description: "ทำได้", weight: 50 }
+const activityFields = {
+  name: "สอบย่อย",
+  type: "CUSTOM",
+  typeLabel: "ค่าย",
+  assessmentMethod: "CUSTOM",
+  assessmentLabel: "สังเกต",
+  criteriaNote: "หมายเหตุ",
+  maxScore: 10,
+  passScore: 5,
+  weight: 0,
+  order: 1,
+}
+
 export const samples = (ids: SampleIds): Record<string, Sample> => ({
   "GET /health": { noDatabase: true },
 
@@ -95,7 +141,10 @@ export const samples = (ids: SampleIds): Record<string, Sample> => ({
   "PATCH /users/:id/approve": { noBody: true },
   "GET /users/instructors": { query: { q: "a", limit: "8" } },
   "GET /users/:userId": {},
-  "PATCH /users/:userId": { json: { name: "ชื่อใหม่", role: "INSTRUCTOR" } },
+  "PATCH /users/:userId": {
+    json: { name: "ชื่อใหม่", role: "INSTRUCTOR" },
+    optional: ["name", "role"],
+  },
   "PATCH /users/:userId/status": { json: { isActive: true } },
   "GET /users/:userId/auth-events": { query: { action: "LOGIN", ...paging } },
 
@@ -103,16 +152,23 @@ export const samples = (ids: SampleIds): Record<string, Sample> => ({
     query: { year: "2569", semester: "1", q: "a", sort: "code:asc", ...paging },
   },
   "POST /courses": {
-    json: {
-      code: "TEST-SAMPLE",
-      name: "รายวิชา",
-      semester: 1,
-      year: 2569,
-      instructors: [{ userId: ids.userId }],
-    },
+    json: { ...courseFields, instructors: [{ userId: ids.userId }] },
+    // All but these four have a default, and a course may start with no co-teacher.
+    optional: [
+      ...Object.keys(courseFields).filter((k) => !["code", "name", "semester", "year"].includes(k)),
+      "instructors",
+      "instructors.0",
+    ],
+    nullable: ["nameEn"],
+    emptyOk: ["nameEn"],
   },
   "GET /courses/:courseId": {},
-  "PATCH /courses/:courseId": { json: { name: "ชื่อใหม่" } },
+  "PATCH /courses/:courseId": {
+    json: { ...courseFields, code: "TEST-PATCHED" },
+    optional: Object.keys(courseFields),
+    nullable: ["nameEn"],
+    emptyOk: ["nameEn"],
+  },
   "DELETE /courses/:courseId": { query: confirm },
   "GET /courses/:courseId/impact": {},
   "GET /courses/:courseId/instructors": {},
@@ -126,32 +182,61 @@ export const samples = (ids: SampleIds): Record<string, Sample> => ({
 
   "GET /courses/:courseId/clos": {},
   "POST /courses/:courseId/clos": {
-    json: { number: 2, description: "อธิบายได้", weight: 50, bloomLevel: "APPLY" },
+    json: cloFields,
+    // Without a source it is AUTO, which refuses the soloLevel beside it.
+    optional: ["weight"],
+    nullable: ["weight"],
   },
   "PATCH /courses/:courseId/clos/reorder": { json: { order: [ids.cloId] } },
-  "PATCH /clos/:cloId": { json: { description: "อธิบายได้" } },
+  "PATCH /clos/:cloId": {
+    json: { ...cloFields, number: 3 },
+    optional: Object.keys(cloFields),
+    nullable: ["weight"],
+  },
   "DELETE /clos/:cloId": { query: confirm },
   "GET /clos/:cloId/objectives": {},
-  "POST /clos/:cloId/objectives": { json: { number: 2, description: "ทำได้", weight: 50 } },
-  "PATCH /objectives/:objectiveId": { json: { description: "ทำได้" } },
+  "POST /clos/:cloId/objectives": {
+    json: objectiveFields,
+    optional: ["weight"],
+    nullable: ["weight"],
+  },
+  "PATCH /objectives/:objectiveId": {
+    json: { ...objectiveFields, number: 3 },
+    optional: Object.keys(objectiveFields),
+    nullable: ["weight"],
+  },
   "DELETE /objectives/:objectiveId": { query: confirm },
 
   "GET /courses/:courseId/activities": {},
   "POST /courses/:courseId/activities": {
-    json: { name: "สอบย่อย", type: "TEST", maxScore: 10, passScore: 5, weight: 10 },
+    json: activityFields,
+    optional: ["assessmentMethod", "criteriaNote", "passScore", "weight", "order"],
+    emptyOk: ["criteriaNote"],
   },
   "PATCH /courses/:courseId/activities/reorder": { json: { order: [ids.activityId] } },
-  "PATCH /activities/:activityId": { json: { name: "สอบย่อย" } },
+  "PATCH /activities/:activityId": {
+    json: activityFields,
+    optional: Object.keys(activityFields),
+    emptyOk: ["criteriaNote"],
+  },
   "DELETE /activities/:activityId": { query: confirm },
   "GET /courses/:courseId/criteria": {},
   "PUT /courses/:courseId/criteria": {
     json: {
       cells: [{ activityId: ids.activityId, objectiveId: ids.objectiveId, weight: 100 }],
     },
+    optional: ["cells.0"], // an empty list clears the table
   },
   "POST /activities/:activityId/duplicate": { noBody: true },
-  "PUT /courses/:courseId/group-weights": { json: { mode: "GROUP", weights: { TEST: 100 } } },
-  "POST /activities/:activityId/close": { json: { blank: "LATER" }, bodyOptional: true },
+  "PUT /courses/:courseId/group-weights": {
+    json: { mode: "GROUP", weights: { TEST: 100 } },
+    optional: ["weights.TEST"], // the keys are the caller's own
+  },
+  "POST /activities/:activityId/close": {
+    json: { blank: "EXCUSED", reason: "ลาป่วย" },
+    optional: ["blank"],
+    bodyOptional: true,
+  },
   "POST /activities/:activityId/reopen": { noBody: true },
 
   "GET /courses/:courseId/students": {
@@ -172,9 +257,19 @@ export const samples = (ids: SampleIds): Record<string, Sample> => ({
   "GET /courses/:courseId/scores": { query: { status: "ALL", ...paging } },
   "PUT /courses/:courseId/scores": {
     json: {
-      scores: [{ studentId: ids.studentId, activityId: ids.activityId, score: 5, from: null }],
+      scores: [
+        {
+          studentId: ids.studentId,
+          activityId: ids.activityId,
+          score: "EXCUSED",
+          reason: "ลาป่วย",
+          from: null,
+        },
+      ],
       source: "MANUAL",
     },
+    optional: ["source", "scores.0.reason"],
+    nullable: ["scores.0.score", "scores.0.from"],
   },
   "GET /courses/:courseId/scores/template": {},
   "POST /courses/:courseId/scores/import/preview": { file: "SCORE" },
@@ -188,11 +283,16 @@ export const samples = (ids: SampleIds): Record<string, Sample> => ({
   "GET /courses/:courseId/grading": {},
   "PUT /courses/:courseId/grade-bands": {
     json: {
+      gradeScale: "PASS_FAIL",
+      gradeMethod: "CRITERION_REFERENCED",
+      passCriteria: 50,
       bands: [
-        { grade: "A", minValue: 80 },
-        { grade: "F", minValue: 0 },
+        { grade: "S", minValue: 50 },
+        { grade: "U", minValue: 0 },
       ],
     },
+    // Which grades a scale needs is a rule of its own (422), not the body's shape.
+    optional: ["gradeScale", "gradeMethod", "passCriteria", "bands.0", "bands.1"],
   },
   "POST /courses/:courseId/grading/run": { noBody: true },
   "DELETE /courses/:courseId/grading": { query: confirm },

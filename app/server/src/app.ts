@@ -21,6 +21,7 @@ import {
 import { accessHook, assertRouteDeclaresAccess } from "./middlewares/access.middleware.js"
 import { captureCreatedCourse, publishCourseChange } from "./middlewares/live-updates.middleware.js"
 import { rateLimitKey, rateLimitMax } from "./middlewares/rate-limit.js"
+import { refuseUnstorableText } from "./middlewares/unstorable-text.js"
 import { registerRoutes } from "./modules/index.js"
 
 /** SRS §5.2 · G-1: every route lives under this prefix, including /health. */
@@ -91,6 +92,7 @@ export async function buildApp(options: BuildOptions = {}) {
   app.setErrorHandler(errorHandler)
   app.setNotFoundHandler((_request, reply) => notFound(reply))
   app.addHook("preHandler", accessHook)
+  app.addHook("preHandler", refuseUnstorableText)
   app.addHook("onSend", captureCreatedCourse)
   app.addHook("onResponse", publishCourseChange)
 

@@ -5,9 +5,11 @@ export const USER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 export const USER_CODE_LENGTH = 8
 
 // 32 random bytes, base64url: 43 characters. Anything else cannot be one of ours.
-export const collectTokenSchema = z.object({
-  deviceCode: z.string().regex(/^[A-Za-z0-9_-]{43}$/, "รหัสอุปกรณ์ไม่ถูกต้อง"),
-})
+export const collectTokenSchema = z
+  .object({
+    deviceCode: z.string().regex(/^[A-Za-z0-9_-]{43}$/, "รหัสอุปกรณ์ไม่ถูกต้อง"),
+  })
+  .strict()
 
 // "abcd-2345", "ABCD 2345" and "ABCD2345" all mean the same code. The course
 // comes from the path, never the body (A-8).

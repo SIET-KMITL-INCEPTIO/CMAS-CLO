@@ -15,7 +15,7 @@ const activityFields = {
   assessmentLabel: label,
   criteriaNote: z.string().max(1000),
   maxScore: z.number().gt(0).max(10000),
-  passScore: z.number().min(0),
+  passScore: z.number().min(0).max(10000),
   weight: z.number().min(0).max(100),
   order: z.number().int().min(0).max(999),
 }
