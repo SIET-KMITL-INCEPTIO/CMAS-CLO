@@ -51,6 +51,14 @@ describe("anything else stays what it was", () => {
     expect(res.body + log).not.toContain("secret-row-value")
   })
 
+  it("a transaction that ran too long is a 500: trying again would not help", async () => {
+    const err = new Prisma.PrismaClientKnownRequestError("Transaction already closed", {
+      code: "P2028",
+      ...v,
+    })
+    expect((await answer(err)).res.statusCode).toBe(500)
+  })
+
   it("our own error that mentions the words is a 500, not a busy database", async () => {
     expect((await answer(new Error("max clients reached"))).res.statusCode).toBe(500)
   })

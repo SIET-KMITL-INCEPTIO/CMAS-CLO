@@ -36,17 +36,29 @@ function clientErrorText(status: number) {
  */
 const NO_CONNECTION = new Set(["P1001", "P1002", "P1017", "P2024", "P2037"])
 
+/** Postgres's own words for the same: stopping or starting (57P01–57P03), no connection slot left (53300). */
+const SERVER_GONE = /^(57P0[123]|53300)$/
+
 /**
- * #133: Supabase's session pooler takes 15 clients in all; the next one is refused with
- * EMAXCONNSESSION. Prisma has no code for that, so its message is read here — read, never
- * logged or sent, as it can carry row values.
+ * The same causes where Prisma gives no code of its own, so its message is read — read,
+ * never logged or sent, as it can carry row values.
+ *  - #190: an unreachable database, on any query but the first of a transaction
+ *  - #133: Supabase's session pooler takes 15 clients in all and refuses the next one
+ *  - Postgres shutting down in the middle of a query
  */
+const NO_CONNECTION_TEXT =
+  /Can't reach database server|EMAXCONN|max clients reached|code: "(57P0[123]|53300)"/i
+
 function isDatabaseBusy(err: Error) {
   if (!err.name.startsWith("PrismaClient")) return false
   const code = prismaCode(err)
-  return (
-    (code !== null && NO_CONNECTION.has(code)) || /EMAXCONN|max clients reached/i.test(err.message)
-  )
+  if (code !== null && NO_CONNECTION.has(code)) return true
+  // A raw query that Postgres refused: P2010, with Postgres's code beside it.
+  const sqlState = (err as { meta?: { code?: unknown } }).meta?.code
+  if (code === "P2010" && typeof sqlState === "string" && SERVER_GONE.test(sqlState)) return true
+  // P2028 is every transaction fault; only "no connection to begin on" passes by itself.
+  if (code === "P2028") return err.message.includes("Unable to start a transaction")
+  return NO_CONNECTION_TEXT.test(err.message)
 }
 
 /** Request errors carry `code`, start-up errors `errorCode`. */
