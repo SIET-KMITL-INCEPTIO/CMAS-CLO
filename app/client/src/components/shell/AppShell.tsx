@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from "react"
 import { Outlet, useLocation } from "react-router-dom"
+import { ErrorBoundary } from "../page/ErrorBoundary.tsx"
 import { CoursePane } from "./CoursePane.tsx"
 import { Rail } from "./Rail.tsx"
 import { TopBar } from "./TopBar.tsx"
@@ -24,10 +25,16 @@ export function AppShell() {
     <div className={`app ${showPane ? "" : "no-pane"}`}>
       <TopBar onTogglePane={() => setPaneOpen((o) => !o)} />
       <Rail />
-      {showPane && <CoursePane onNavigate={() => setPaneOpen(false)} />}
+      {showPane && (
+        <ErrorBoundary className="listpane no-print">
+          <CoursePane onNavigate={() => setPaneOpen(false)} />
+        </ErrorBoundary>
+      )}
       <div className="paneScrim no-print" onClick={() => setPaneOpen(false)} aria-hidden="true" />
       <main className="content">
-        <Outlet />
+        <ErrorBoundary>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   )

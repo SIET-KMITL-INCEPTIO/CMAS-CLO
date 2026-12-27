@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { apiClient, ApiError } from "../../lib/apiClient.ts"
+import { errorText } from "../../lib/errorText.ts"
 import { pictureFromCredential, savePicture } from "../../lib/avatar.ts"
 import { GOOGLE_CLIENT_ID } from "../../lib/app.constants.ts"
 import { startSession } from "../../lib/session.ts"
@@ -70,9 +71,7 @@ export default function Login() {
       } catch (err) {
         // One message for a forged token, a wrong audience and a switched-off account (FR-03).
         toast.error(
-          err instanceof ApiError && err.status === 401
-            ? "เข้าสู่ระบบไม่สำเร็จ"
-            : (err as Error).message,
+          err instanceof ApiError && err.status === 401 ? "เข้าสู่ระบบไม่สำเร็จ" : errorText(err),
         )
       }
     }
@@ -126,7 +125,7 @@ export default function Login() {
           ? "ขอลิงก์บ่อยเกินไป — รอสักครู่แล้วลองใหม่"
           : err instanceof ApiError && err.status === 400
             ? "กรอกอีเมลให้ถูกต้อง"
-            : (err as Error).message,
+            : errorText(err),
       )
     } finally {
       setSending(false)

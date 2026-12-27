@@ -11,6 +11,7 @@ import type { CopyLevelInput, CopyLevelRow } from "./course.types.ts"
 import { termTh } from "./courseView.ts"
 import { useCopyLevel, useCopyLevelPreview } from "./useCourses.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { errorText } from "../../lib/errorText.ts"
 
 const TONE: Record<CopyLevelRow["notes"][number]["tone"], string> = {
   nil: "text-dim",
@@ -169,7 +170,7 @@ export function CopyLevel({ years, onClose }: { years: number[]; onClose: () => 
         <Loading />
       ) : preview.isError ? (
         <div className="text-[14px] text-bad" role="alert">
-          โหลดรายการไม่สำเร็จ — {preview.error.message} · ลองเปลี่ยนปีแล้วลองใหม่
+          โหลดรายการไม่สำเร็จ — {errorText(preview.error)} · ลองเปลี่ยนปีแล้วลองใหม่
         </div>
       ) : p ? (
         <>

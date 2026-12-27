@@ -20,7 +20,9 @@ import { dashboardApi } from "./dashboard.api.ts"
 import type { ClassResultRow } from "./dashboard.types.ts"
 import { StudentDrawer } from "./StudentDrawer.tsx"
 import { useAttainment, useClassResults } from "./useDashboard.ts"
+import { failureOf } from "../../components/page/failureOf.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { PageState } from "../../components/page/PageState.tsx"
 import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 // SUBTABS.dashboard of index-q.html
@@ -106,6 +108,13 @@ export default function Results() {
 
   const body = () => {
     if (att.isLoading) return <Loading />
+    const failure = failureOf(att, view === "percent" ? results : grid)
+    if (failure)
+      return (
+        <PageState {...failure} what="ผลการประเมิน">
+          {null}
+        </PageState>
+      )
     if (att.data && !att.data.meta.computable)
       return (
         <div className="card overflow-hidden">

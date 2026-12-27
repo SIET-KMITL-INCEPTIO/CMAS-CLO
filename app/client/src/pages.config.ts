@@ -1,5 +1,6 @@
 import { createElement, use, type ComponentType } from "react"
 import { matchPath } from "react-router-dom"
+import { PageFileError } from "./lib/pageFile.ts"
 
 type Module = { default: ComponentType }
 type Load = () => Promise<Module>
@@ -10,21 +11,31 @@ export type Page = ComponentType & { load: Load }
  * `load()` starts the download before React asks for it, and once the file
  * is in, the page renders at once. React.lazy suspends on its first render
  * even then, and React holds a revealed Suspense boundary back ~300 ms.
- * A failed download is not cached: the next render tries again.
+ * A failed `load()` is not kept, so the next one downloads again. A failure
+ * while drawing is kept and thrown to the ErrorBoundary: drawing again would
+ * download again, and offline that never ends (#191).
  */
 export function page(loader: Load): Page {
   let loaded: Module | undefined
   let pending: Promise<Module> | undefined
+  let drawing: Promise<Module> | undefined
+  let failed: unknown
   const load = () =>
     (pending ??= loader().then(
       (m) => (loaded = m),
       (err: unknown) => {
         pending = undefined
-        throw err
+        throw new PageFileError(err)
       },
     ))
   function LazyPage() {
-    return createElement((loaded ?? use(load())).default)
+    if (!loaded && failed) throw failed
+    const wait = () =>
+      (drawing ??= load().catch((err: unknown) => {
+        failed = err
+        throw err
+      }))
+    return createElement((loaded ?? use(wait())).default)
   }
   return Object.assign(LazyPage, { load })
 }

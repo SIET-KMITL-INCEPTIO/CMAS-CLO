@@ -13,7 +13,9 @@ import { useCan } from "../../hooks/useCan.ts"
 import { Icon } from "../Icon.tsx"
 import { useDisplay } from "./display.ts"
 import { ALL, effectiveTerm, inTerm, termLabel, termsOf, useTermFilter } from "./termFilter.ts"
+import { failureOf } from "../page/failureOf.ts"
 import { Loading } from "../page/Loading.tsx"
+import { PageState } from "../page/PageState.tsx"
 
 /** Which course and which of its pages the URL is on. */
 function useHere() {
@@ -79,7 +81,9 @@ function CourseRow({
 }
 
 export function CoursePane({ onNavigate }: { onNavigate: () => void }) {
-  const { data, isLoading } = useCourseList()
+  const list = useCourseList()
+  const { data, isLoading } = list
+  const failure = failureOf(list)
   const role = useAuthStore((s) => s.me?.role)
   const can = useCan()
   const navigate = useNavigate()
@@ -168,7 +172,12 @@ export function CoursePane({ onNavigate }: { onNavigate: () => void }) {
       </div>
       <div className="lplist">
         {isLoading && <Loading className="justify-center px-3 py-8" />}
-        {!isLoading && total === 0 && (
+        {failure && (
+          <PageState {...failure} what="รายวิชา">
+            {null}
+          </PageState>
+        )}
+        {!isLoading && !failure && total === 0 && (
           <div className="px-4 py-8 text-center text-[14px] leading-relaxed text-dim">
             ยังไม่มีรายวิชาในความดูแลของคุณ
             <br />

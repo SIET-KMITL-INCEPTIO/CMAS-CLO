@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { apiClient, ApiError } from "../../lib/apiClient.ts"
+import { errorText } from "../../lib/errorText.ts"
 import { startSession } from "../../lib/session.ts"
 import { AuthError, AuthHead, AuthPending } from "./AuthCard.tsx"
 import type { User } from "../../types/user.types.ts"
@@ -46,7 +47,7 @@ export default function EmailLink() {
                 ? "เปิดลิงก์บ่อยเกินไป — รอสักครู่แล้วลองใหม่"
                 : err instanceof ApiError && (err.status === 400 || err.status === 401)
                   ? "ลิงก์นี้ใช้ไปแล้วหรือหมดอายุ — ขอลิงก์ใหม่"
-                  : (err as Error).message,
+                  : errorText(err),
         })
       }
     })()

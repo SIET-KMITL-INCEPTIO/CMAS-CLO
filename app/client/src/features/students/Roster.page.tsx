@@ -26,7 +26,9 @@ import { useScoreGrid } from "../scores/useScores.ts"
 import { StudentForm } from "./StudentForm.tsx"
 import { studentsApi } from "./students.api.ts"
 import { useDeleteStudent, useRestoreStudent, useWithdrawStudent } from "./useStudents.ts"
+import { failureOf } from "../../components/page/failureOf.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { PageState } from "../../components/page/PageState.tsx"
 
 const TITLE = "นักศึกษาและคะแนน"
 
@@ -115,8 +117,15 @@ export default function Roster() {
     </>
   )
 
+  const failure = failureOf(grid)
   let body
   if (grid.isLoading) body = <Loading />
+  else if (failure)
+    body = (
+      <PageState {...failure} what="รายชื่อนักศึกษา">
+        {null}
+      </PageState>
+    )
   else if (!data) body = null
   else if (data.students.length === 0)
     body = (

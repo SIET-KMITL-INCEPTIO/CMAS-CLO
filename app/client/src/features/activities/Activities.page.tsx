@@ -28,7 +28,9 @@ import {
   useSetWeightMode,
 } from "./useActivities.ts"
 import { WeightFooter } from "./WeightFooter.tsx"
+import { failureOf } from "../../components/page/failureOf.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { PageState } from "../../components/page/PageState.tsx"
 import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 type View = "list" | "matrix"
@@ -123,8 +125,15 @@ export default function Activities() {
       </>
     )
 
+  const failure = failureOf(list, criteria, clos)
   let body
-  if (!ready) body = <Loading />
+  if (failure)
+    body = (
+      <PageState {...failure} what="กิจกรรม">
+        {null}
+      </PageState>
+    )
+  else if (!ready) body = <Loading />
   else if (view === "matrix")
     body = (
       <CriteriaMatrix

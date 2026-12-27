@@ -7,6 +7,7 @@ import { CourseLayout } from "./features/courses/CourseLayout.tsx"
 import { useLiveUpdates } from "./features/events/useLiveUpdates.ts"
 import { resumeSession } from "./lib/session.ts"
 import { appRoutes, courseRoutes, preloadPage, publicRoutes } from "./pages.config.ts"
+import { ErrorBoundary } from "./components/page/ErrorBoundary.tsx"
 import { Loading } from "./components/page/Loading.tsx"
 import { PageState } from "./components/page/PageState.tsx"
 
@@ -44,30 +45,32 @@ export default function App() {
         position="bottom-right"
         toastOptions={{ unstyled: true, classNames: { toast: "toast", error: "bad" } }}
       />
-      <Suspense fallback={<FullLoading />}>
-        <Routes>
-          {publicRoutes.map(({ path, element: Page }) => (
-            <Route key={path} path={path} element={<Page />} />
-          ))}
-          <Route element={<RequireSession />}>
-            <Route element={<AppShell />}>
-              {appRoutes.map(({ path, element: Page }) => (
-                <Route key={path} path={path} element={<Page />} />
-              ))}
-              <Route path="/courses/:courseId" element={<CourseLayout />}>
-                {courseRoutes.map(({ path, element: Page }) =>
-                  path === "" ? (
-                    <Route key="index" index element={<Page />} />
-                  ) : (
-                    <Route key={path} path={path} element={<Page />} />
-                  ),
-                )}
+      <ErrorBoundary>
+        <Suspense fallback={<FullLoading />}>
+          <Routes>
+            {publicRoutes.map(({ path, element: Page }) => (
+              <Route key={path} path={path} element={<Page />} />
+            ))}
+            <Route element={<RequireSession />}>
+              <Route element={<AppShell />}>
+                {appRoutes.map(({ path, element: Page }) => (
+                  <Route key={path} path={path} element={<Page />} />
+                ))}
+                <Route path="/courses/:courseId" element={<CourseLayout />}>
+                  {courseRoutes.map(({ path, element: Page }) =>
+                    path === "" ? (
+                      <Route key="index" index element={<Page />} />
+                    ) : (
+                      <Route key={path} path={path} element={<Page />} />
+                    ),
+                  )}
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
-          </Route>
-        </Routes>
-      </Suspense>
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </BrowserRouter>
   )
 }

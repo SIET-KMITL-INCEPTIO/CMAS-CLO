@@ -15,6 +15,7 @@ import { useCommitRosterImport } from "../students/useStudents.ts"
 import { scoresApi } from "./scores.api.ts"
 import { useImportPreview, type ImportKind as Kind } from "./useImportPreview.ts"
 import { useCommitScoreImport } from "./useScores.ts"
+import { errorText } from "../../lib/errorText.ts"
 
 const COPY: Record<Kind, { title: string; template: string; okWord: string }> = {
   roster: {
@@ -153,7 +154,7 @@ export function ImportExcel({
               ไฟล์ .xlsx ขนาดไม่เกิน 10 MB · ยังไม่บันทึกอะไรจนกว่าจะยืนยัน
             </div>
           </div>
-          {check.error && <div className="ferr">{check.error.message}</div>}
+          {check.error && <div className="ferr">{errorText(check.error)}</div>}
           <button
             type="button"
             className="btn btn-primary"

@@ -176,7 +176,8 @@ export function TopBar({ onTogglePane }: { onTogglePane: () => void }) {
         )}
       </div>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {/* Mounted only while open: it reads the course list, and a fault there must not take the bar down (#191). */}
+      {paletteOpen && <CommandPalette open onClose={() => setPaletteOpen(false)} />}
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ShortcutsModal open={keysOpen} onClose={() => setKeysOpen(false)} />
