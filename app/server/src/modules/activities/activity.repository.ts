@@ -3,10 +3,10 @@
  * Every multi-row write is one transaction; GROUP-mode weights are re-split
  * inside the same transaction that changed what they depend on.
  */
-import { Prisma } from "@prisma/client"
+import { Prisma, type WeightMode } from "@prisma/client"
 import { prisma } from "../../db/prisma.js"
 import { splitGroupWeights } from "../../lib/weights.js"
-import { lockCourseForScores } from "../../repositories/course-lock.js"
+import { lockCourseForActivities, lockCourseForScores } from "../../repositories/course-lock.js"
 import { writeCells, type CellWrite } from "../scores/score-writer.repository.js"
 
 export const ACTIVITY_SELECT = {
@@ -27,7 +27,32 @@ export const ACTIVITY_SELECT = {
 } satisfies Prisma.ActivitySelect
 export type ActivityRow = Prisma.ActivityGetPayload<{ select: typeof ACTIVITY_SELECT }>
 
+/** What the rules about a course's activities look at. */
+export type CourseActivities = {
+  mode: WeightMode
+  activities: { id: string; order: number; weight: number }[]
+}
+/** The same for one activity: its row (null if it is gone) and the scores above its new full marks. */
+export type ActivityNow = CourseActivities & {
+  current: ActivityRow | null
+  above: { count: number; highest: number | null }
+}
+
 type Tx = Prisma.TransactionClient
+
+/** Locks the course's activities against every other change, then reads them. */
+async function lockedActivities(tx: Tx, courseId: string): Promise<CourseActivities> {
+  await lockCourseForActivities(tx, courseId)
+  const course = await tx.course.findUniqueOrThrow({
+    where: { id: courseId },
+    select: { weightMode: true, activities: { select: { id: true, order: true, weight: true } } },
+  })
+  return { mode: course.weightMode, activities: course.activities }
+}
+
+/** The place after the last activity. */
+export const nextOrder = (activities: { order: number }[]) =>
+  Math.max(-1, ...activities.map((a) => a.order)) + 1
 
 /** GROUP mode: re-split the stored group weights over the course's activities by maxScore. */
 async function resplit(tx: Tx, courseId: string) {
@@ -74,23 +99,13 @@ export class ActivityRepository {
     return prisma.activity.findUnique({ where: { id }, select: ACTIVITY_SELECT })
   }
 
-  weightMode(courseId: string) {
-    return prisma.course
-      .findUniqueOrThrow({ where: { id: courseId }, select: { weightMode: true } })
-      .then((c) => c.weightMode)
-  }
-
-  /** Σ weight of the course's activities, leaving one out (the one being edited). */
-  async otherWeights(courseId: string, exceptId?: string) {
+  /** Σ weight of the course's activities. */
+  async totalWeight(courseId: string) {
     const agg = await prisma.activity.aggregate({
-      where: { courseId, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      where: { courseId },
       _sum: { weight: true },
     })
     return agg._sum.weight ?? 0
-  }
-
-  orders(courseId: string) {
-    return prisma.activity.findMany({ where: { courseId }, select: { id: true, order: true } })
   }
 
   /** The method and label last saved for a custom type name in this course (design #35). */
@@ -102,33 +117,48 @@ export class ActivityRepository {
     })
   }
 
-  maxExistingScore(activityId: string) {
-    return prisma.score.aggregate({
-      where: { activityId, status: "SCORED" },
-      _max: { score: true },
-      _count: { _all: true },
-    })
-  }
-
-  countScoresAbove(activityId: string, maxScore: number) {
-    return prisma.score.count({ where: { activityId, score: { gt: maxScore } } })
-  }
-
   countScores(activityId: string) {
     return prisma.score.count({ where: { activityId } })
   }
 
-  create(data: Prisma.ActivityUncheckedCreateInput) {
+  /**
+   * `plan` holds the service's rules. It gets the course's activities as they stand
+   * once no one else can change them, and returns the row to write or throws.
+   */
+  create(
+    courseId: string,
+    plan: (now: CourseActivities) => Omit<Prisma.ActivityUncheckedCreateInput, "courseId">,
+  ) {
     return prisma.$transaction(async (tx) => {
+      const now = await lockedActivities(tx, courseId)
+      const data = { ...plan(now), courseId }
       const created = await tx.activity.create({ data, select: { id: true } })
-      await resplit(tx, data.courseId)
+      await resplit(tx, courseId)
       return tx.activity.findUniqueOrThrow({ where: { id: created.id }, select: ACTIVITY_SELECT })
     })
   }
 
-  update(id: string, courseId: string, data: Prisma.ActivityUncheckedUpdateInput) {
+  /** `newMaxScore` is asked for up front: the scores above it are counted under the lock. */
+  update(
+    id: string,
+    courseId: string,
+    newMaxScore: number | undefined,
+    plan: (now: ActivityNow) => Prisma.ActivityUncheckedUpdateInput,
+  ) {
     return prisma.$transaction(async (tx) => {
-      await tx.activity.update({ where: { id }, data })
+      const now = await lockedActivities(tx, courseId)
+      const current = await tx.activity.findUnique({ where: { id }, select: ACTIVITY_SELECT })
+      const above =
+        newMaxScore === undefined
+          ? { count: 0, highest: null }
+          : await tx.score
+              .aggregate({
+                where: { activityId: id, score: { gt: newMaxScore } },
+                _count: { _all: true },
+                _max: { score: true },
+              })
+              .then((r) => ({ count: r._count._all, highest: r._max.score }))
+      await tx.activity.update({ where: { id }, data: plan({ ...now, current, above }) })
       await resplit(tx, courseId)
       return tx.activity.findUniqueOrThrow({ where: { id }, select: ACTIVITY_SELECT })
     })
@@ -137,20 +167,27 @@ export class ActivityRepository {
   /** Cascades to Score, AssessmentCriteria and ScoreChange (design #38). */
   delete(id: string, courseId: string) {
     return prisma.$transaction(async (tx) => {
+      await lockCourseForActivities(tx, courseId)
       await tx.activity.delete({ where: { id } })
       await resplit(tx, courseId)
     })
   }
 
-  async reorder(order: string[]) {
-    await prisma.$transaction(
-      order.map((id, i) => prisma.activity.update({ where: { id }, data: { order: i } })),
-    )
+  /** `check` gets the ids the course has now, and throws when `order` is not exactly those. */
+  async reorder(courseId: string, order: string[], check: (ids: Set<string>) => void) {
+    await prisma.$transaction(async (tx) => {
+      const { activities } = await lockedActivities(tx, courseId)
+      check(new Set(activities.map((a) => a.id)))
+      for (const [i, id] of order.entries()) {
+        await tx.activity.update({ where: { id }, data: { order: i } })
+      }
+    })
   }
 
   /** Design #41: same settings and objective links, no scores, weight 0, at the end. */
-  duplicate(source: ActivityRow, order: number) {
+  duplicate(source: ActivityRow) {
     return prisma.$transaction(async (tx) => {
+      const { activities } = await lockedActivities(tx, source.courseId)
       const criteria = await tx.assessmentCriteria.findMany({
         where: { activityId: source.id },
         select: { objectiveId: true, weight: true },
@@ -162,7 +199,7 @@ export class ActivityRepository {
           courseId,
           name: `${source.name} (สำเนา)`.slice(0, 200),
           weight: 0,
-          order,
+          order: nextOrder(activities),
           criteria: { create: criteria },
         },
         select: { id: true },
@@ -206,10 +243,12 @@ export class ActivityRepository {
     courseId: string,
     cells: { activityId: string; objectiveId: string; weight: number }[],
   ) {
-    await prisma.$transaction([
-      prisma.assessmentCriteria.deleteMany({ where: { activity: { courseId } } }),
-      prisma.assessmentCriteria.createMany({ data: cells }),
-    ])
+    await prisma.$transaction(async (tx) => {
+      // Two saves at once would both delete the old rows, then collide on the new ones.
+      await lockCourseForActivities(tx, courseId)
+      await tx.assessmentCriteria.deleteMany({ where: { activity: { courseId } } })
+      await tx.assessmentCriteria.createMany({ data: cells })
+    })
   }
 
   // ── group weights (design #42) ──

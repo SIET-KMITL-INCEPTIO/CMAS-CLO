@@ -22,7 +22,21 @@ const activity = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-function setup(over: Record<string, unknown> = {}) {
+type Plan = (now: object) => Record<string, unknown>
+
+/** `over` replaces repository methods; `locked` is what the course holds when a plan runs. */
+function setup(over: Record<string, unknown> = {}, locked: Record<string, unknown> = {}) {
+  const written: unknown[] = []
+  const now = {
+    mode: "MANUAL",
+    activities: [
+      { id: "a1", order: 0, weight: 30 },
+      { id: "a2", order: 4, weight: 40 },
+    ],
+    current: activity(),
+    above: { count: 0, highest: null },
+    ...locked,
+  }
   const repo = {
     list: vi.fn(async () => ({
       activities: [
@@ -42,21 +56,24 @@ function setup(over: Record<string, unknown> = {}) {
       scoredBy: new Map([["a1", 12]]),
     })),
     findById: vi.fn(async () => activity() as ReturnType<typeof activity> | null),
-    otherWeights: vi.fn(async (_c: string, _except?: string) => 40),
-    weightMode: vi.fn(async () => "ACTIVITY" as "ACTIVITY" | "GROUP"),
-    orders: vi.fn(async () => [
-      { id: "a1", order: 0 },
-      { id: "a2", order: 4 },
-    ]),
+    totalWeight: vi.fn(async () => 40),
     lastForCustomType: vi.fn(async () => null as unknown),
-    create: vi.fn(async (data: Record<string, unknown>) => activity(data)),
-    update: vi.fn(async (_id: string, _c: string, data: Record<string, unknown>) => activity(data)),
-    countScoresAbove: vi.fn(async () => 0),
-    maxExistingScore: vi.fn(async () => ({ _max: { score: 18 } })),
+    // Like the real ones: run the service's plan on the locked rows, then "write" what it returns.
+    create: vi.fn(async (_c: string, plan: Plan) => {
+      written.push(plan(now))
+      return activity(written.at(-1))
+    }),
+    update: vi.fn(async (_id: string, _c: string, _max: number | undefined, plan: Plan) => {
+      written.push(plan(now))
+      return activity(written.at(-1))
+    }),
     countScores: vi.fn(async () => 0),
     delete: vi.fn(async () => {}),
-    reorder: vi.fn(async () => {}),
-    duplicate: vi.fn(async (_source: unknown, _order: number) => activity({ id: "copy" })),
+    reorder: vi.fn(async (_c: string, order: string[], check: (ids: Set<string>) => void) => {
+      check(new Set(now.activities.map((a) => a.id)))
+      written.push(order)
+    }),
+    duplicate: vi.fn(async (_source: unknown) => activity({ id: "copy" })),
     matrix: vi.fn(async () => [
       [
         { id: "o1", cloId: "c1", number: 1, weight: 100, clo: { number: 1 } },
@@ -86,7 +103,7 @@ function setup(over: Record<string, unknown> = {}) {
     reopen: vi.fn(async () => {}),
     ...over,
   }
-  return { service: new ActivityService(repo as unknown as ActivityRepository), repo }
+  return { service: new ActivityService(repo as unknown as ActivityRepository), repo, written }
 }
 
 describe("list", () => {
@@ -114,9 +131,9 @@ describe("create", () => {
     ({ name: "Lab", type: "LAB", maxScore: 10, ...over }) as never
 
   it("takes the default method of its type, the next free order and half marks to pass", async () => {
-    const { service, repo } = setup()
+    const { service, written } = setup()
     const r = await service.create("k1", input({ weight: 30 }))
-    expect(repo.create).toHaveBeenCalledWith(
+    expect(written[0]).toEqual(
       expect.objectContaining({
         assessmentMethod: "RUBRIC",
         assessmentLabel: "",
@@ -130,10 +147,10 @@ describe("create", () => {
   })
 
   it("refuses a weight that would push the total over 100 and names the room left", async () => {
-    const { service, repo } = setup()
-    await expect(service.create("k1", input({ weight: 61 }))).rejects.toThrow("ใส่ได้ไม่เกิน 60%")
-    await service.create("k1", input({ weight: 60 }))
-    expect(repo.create).toHaveBeenCalledTimes(1)
+    const { service, written } = setup()
+    await expect(service.create("k1", input({ weight: 31 }))).rejects.toThrow("ใส่ได้ไม่เกิน 30%")
+    await service.create("k1", input({ weight: 30 }))
+    expect(written).toHaveLength(1)
   })
 
   it("an explicit order that is taken is a 409", async () => {
@@ -142,10 +159,10 @@ describe("create", () => {
   })
 
   it("GROUP mode refuses a typed weight and stores 0", async () => {
-    const { service, repo } = setup({ weightMode: vi.fn(async () => "GROUP") })
+    const { service, written } = setup({}, { mode: "GROUP" })
     await expect(service.create("k1", input({ weight: 10 }))).rejects.toThrow("น้ำหนักรายกลุ่ม")
     await service.create("k1", input())
-    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ weight: 0 }))
+    expect(written[0]).toEqual(expect.objectContaining({ weight: 0 }))
   })
 
   it("a known custom type keeps the method last used for it; an unknown one is OTHER", async () => {
@@ -153,20 +170,16 @@ describe("create", () => {
       lastForCustomType: vi.fn(async () => ({ assessmentMethod: "WORK", assessmentLabel: "" })),
     })
     await known.service.create("k1", input({ type: "CUSTOM", typeLabel: "พิเศษ" }))
-    expect(known.repo.create).toHaveBeenCalledWith(
-      expect.objectContaining({ assessmentMethod: "WORK" }),
-    )
+    expect(known.written[0]).toEqual(expect.objectContaining({ assessmentMethod: "WORK" }))
     const unknown = setup()
     await unknown.service.create("k1", input({ type: "CUSTOM", typeLabel: "ใหม่" }))
-    expect(unknown.repo.create).toHaveBeenCalledWith(
-      expect.objectContaining({ assessmentMethod: "OTHER" }),
-    )
+    expect(unknown.written[0]).toEqual(expect.objectContaining({ assessmentMethod: "OTHER" }))
   })
 
   it("a method sent wins over the default", async () => {
-    const { service, repo } = setup()
+    const { service, written } = setup()
     await service.create("k1", input({ assessmentMethod: "CUSTOM", assessmentLabel: "x" }))
-    expect(repo.create).toHaveBeenCalledWith(
+    expect(written[0]).toEqual(
       expect.objectContaining({ assessmentMethod: "CUSTOM", assessmentLabel: "x" }),
     )
   })
@@ -178,24 +191,30 @@ describe("update", () => {
     await expect(service.update("a1", "k1", {} as never)).rejects.toBeInstanceOf(NotFoundError)
   })
 
+  it("one deleted while the save waited is a 404 too", async () => {
+    const { service, written } = setup({}, { current: null })
+    await expect(service.update("a1", "k1", {} as never)).rejects.toBeInstanceOf(NotFoundError)
+    expect(written).toEqual([])
+  })
+
   it("excludes itself from the weight check", async () => {
-    const { service, repo } = setup()
+    const { service, written } = setup()
     await service.update("a1", "k1", { weight: 60 } as never)
-    expect(repo.otherWeights).toHaveBeenCalledWith("k1", "a1")
+    expect(written[0]).toMatchObject({ weight: 60 })
     await expect(service.update("a1", "k1", { weight: 61 } as never)).rejects.toThrow("ไม่เกิน 60%")
   })
 
   it("a type change takes the new type's default method; no type change keeps the old", async () => {
     const changed = setup()
     await changed.service.update("a1", "k1", { type: "PROJECT" } as never)
-    expect(changed.repo.update.mock.calls[0]![2]).toMatchObject({
+    expect(changed.written[0]).toMatchObject({
       type: "PROJECT",
       assessmentMethod: "WORK",
       typeLabel: "",
     })
     const kept = setup()
     await kept.service.update("a1", "k1", { name: "x" } as never)
-    expect(kept.repo.update.mock.calls[0]![2]).toMatchObject({ assessmentMethod: "EXAM" })
+    expect(kept.written[0]).toMatchObject({ assessmentMethod: "EXAM" })
   })
 
   it("custom type and custom method need a name", async () => {
@@ -209,27 +228,28 @@ describe("update", () => {
   })
 
   it("lowering maxScore under existing scores is refused with the count and the highest", async () => {
-    const { service, repo } = setup({ countScoresAbove: vi.fn(async () => 3) })
+    const { service, repo, written } = setup({}, { above: { count: 3, highest: 18 } })
     const err = await service.update("a1", "k1", { maxScore: 10 } as never).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(BusinessRuleError)
     expect((err as { errors: unknown }).errors).toEqual({
       conflictingScores: 3,
       maxExistingScore: 18,
     })
-    expect(repo.update).not.toHaveBeenCalled()
+    expect(repo.update.mock.calls[0]![2]).toBe(10) // the scores to count are those above this
+    expect(written).toEqual([])
   })
 
   it("passScore above maxScore is refused; otherwise passMark follows passScore/maxScore", async () => {
-    const { service, repo } = setup()
+    const { service, written } = setup()
     await expect(service.update("a1", "k1", { passScore: 25 } as never)).rejects.toThrow(
       "คะแนนผ่านต้องไม่เกินคะแนนเต็ม",
     )
     await service.update("a1", "k1", { passScore: 15 } as never)
-    expect(repo.update.mock.calls[0]![2]).toMatchObject({ passMark: 75 })
+    expect(written[0]).toMatchObject({ passMark: 75 })
   })
 
   it("GROUP mode refuses a typed weight", async () => {
-    const { service } = setup({ weightMode: vi.fn(async () => "GROUP") })
+    const { service } = setup({}, { mode: "GROUP" })
     await expect(service.update("a1", "k1", { weight: 5 } as never)).rejects.toThrow("รายกลุ่ม")
   })
 })
@@ -247,19 +267,13 @@ describe("remove / reorder / duplicate", () => {
   })
 
   it("reorder needs exactly this course's activities, each once", async () => {
-    const { service, repo } = setup()
+    const { service, written } = setup()
     for (const bad of [["a1"], ["a1", "zz"], ["a1", "a2", "a3"]]) {
       await expect(service.reorder("k1", bad)).rejects.toBeInstanceOf(BusinessRuleError)
     }
-    expect(repo.reorder).not.toHaveBeenCalled()
+    expect(written).toEqual([])
     await service.reorder("k1", ["a2", "a1"])
-    expect(repo.reorder).toHaveBeenCalledWith(["a2", "a1"])
-  })
-
-  it("duplicate goes at the end", async () => {
-    const { service, repo } = setup()
-    await service.duplicate("a1", "k1")
-    expect(repo.duplicate.mock.calls[0]![1]).toBe(5)
+    expect(written).toEqual([["a2", "a1"]])
   })
 })
 
@@ -360,8 +374,8 @@ describe("close / reopen", () => {
 
 describe("reorder", () => {
   it("refuses a list that repeats one activity and leaves another out", async () => {
-    const { service, repo } = setup()
+    const { service, written } = setup()
     await expect(service.reorder("k1", ["a1", "a1"])).rejects.toBeInstanceOf(BusinessRuleError)
-    expect(repo.reorder).not.toHaveBeenCalled()
+    expect(written).toEqual([])
   })
 })
