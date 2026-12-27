@@ -12,7 +12,12 @@ import helmet from "@fastify/helmet"
 import rateLimit from "@fastify/rate-limit"
 import multipart from "@fastify/multipart"
 import { env } from "./lib/env.js"
-import { errorHandler } from "./middlewares/error-handler.middleware.js"
+import { notFound } from "./lib/response.js"
+import {
+  clientErrorHandler,
+  errorHandler,
+  frameworkErrorHandler,
+} from "./middlewares/error-handler.middleware.js"
 import { accessHook, assertRouteDeclaresAccess } from "./middlewares/access.middleware.js"
 import { captureCreatedCourse, publishCourseChange } from "./middlewares/live-updates.middleware.js"
 import { rateLimitKey, rateLimitMax } from "./middlewares/rate-limit.js"
@@ -53,6 +58,8 @@ export async function buildApp(options: BuildOptions = {}) {
               hop < hops
           )(env.TRUST_PROXY)
         : env.TRUST_PROXY,
+    frameworkErrors: frameworkErrorHandler,
+    clientErrorHandler,
   }
   const app = Fastify(serverOptions)
 
@@ -82,6 +89,7 @@ export async function buildApp(options: BuildOptions = {}) {
   await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } }) // 10MB cap for Excel uploads
 
   app.setErrorHandler(errorHandler)
+  app.setNotFoundHandler((_request, reply) => notFound(reply))
   app.addHook("preHandler", accessHook)
   app.addHook("onSend", captureCreatedCourse)
   app.addHook("onResponse", publishCourseChange)

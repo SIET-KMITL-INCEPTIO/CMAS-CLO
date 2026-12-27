@@ -4,3 +4,7 @@
 # Reference list entry for the "phc-winner-argon2" repository (a public GitHub URL): the
 # words "Password Hashing Competition" next to it trip generic-api-key. Checked 2026-12-04.
 46dd7a79de0944f19b5294853bf3534cfcb1383a:scripts/tech-stack-docx.mjs:generic-api-key:317
+
+# A made-up row value in the #189 test, which checks that no database text reaches a
+# response. The name SECRET beside it trips generic-api-key. Checked 2026-12-27.
+bcf6db2ecf545b5b8f375a650634773062cf4967:app/server/src/error-shape.test.ts:generic-api-key:100

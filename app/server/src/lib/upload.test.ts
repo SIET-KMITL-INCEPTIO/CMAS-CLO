@@ -51,7 +51,13 @@ describe("readUpload (S-6)", () => {
   })
 
   it("reports the size limit when the part cannot be read whole", async () => {
-    const tooBig = part({ toBuffer: () => Promise.reject(new Error("limit")) })
+    const limit = Object.assign(new Error("limit"), { code: "FST_REQ_FILE_TOO_LARGE" })
+    const tooBig = part({ toBuffer: () => Promise.reject(limit) })
     expect(await refusal(request(tooBig))).toBe("ไฟล์ใหญ่เกิน 10 MB")
+  })
+
+  it("does not blame the size when the file was cut off on the way", async () => {
+    const cut = part({ toBuffer: () => Promise.reject(new Error("Unexpected end of form")) })
+    expect(await refusal(request(cut))).toContain("อ่านไฟล์ที่ส่งมาไม่ได้")
   })
 })
