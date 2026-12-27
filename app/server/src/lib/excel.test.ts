@@ -55,6 +55,17 @@ function book(...sheets: unknown[][][]): Buffer {
 const filler = (n: number) => Array.from({ length: n }, (_, i) => [`line ${i}`])
 
 describe("readTable", () => {
+  it("drops a NUL from a cell: the database refuses it", () => {
+    const table = readTable(
+      book([
+        [CODE, "ชื่อ\0"],
+        ["1\0", "ก\0ข"],
+      ]),
+    )
+    expect(table.headers).toEqual([CODE, "ชื่อ"])
+    expect(table.rows[0]!.cells).toEqual(["1", "กข"])
+  })
+
   it("finds the table under the faculty's header block and keeps Excel's row numbers", () => {
     const table = readTable(
       book([

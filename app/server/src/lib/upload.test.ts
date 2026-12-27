@@ -41,6 +41,11 @@ describe("readUpload (S-6)", () => {
     expect(none.fileName).toBe("upload.xlsx")
   })
 
+  it("drops characters the database cannot store from the name", async () => {
+    const odd = await readUpload(request(part({ filename: "sc\0ores\ud800.xlsx" })))
+    expect(odd.fileName).toBe("scores.xlsx")
+  })
+
   it("asks for multipart when the request is not", async () => {
     expect(await refusal(request(part(), false))).toContain("multipart/form-data")
   })

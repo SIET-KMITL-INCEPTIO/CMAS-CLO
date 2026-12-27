@@ -11,6 +11,7 @@
  */
 import * as XLSX from "xlsx"
 import { BadRequestError } from "./errors.js"
+import { storable } from "./storable-text.js"
 import { thaiDateTime } from "./thai-time.js"
 import { inspectXlsxContainer, type ContainerProblem } from "./xlsx-container.js"
 
@@ -67,12 +68,14 @@ export function readTable(buf: Buffer): Table {
       throw new ExcelFileError("ไฟล์มีสูตร — วางเป็นค่า (Paste values) แล้วนำเข้าใหม่")
   }
 
-  const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+  const read = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
     header: 1,
     raw: true,
     defval: null,
     blankrows: true,
   })
+  // A cell can hold a NUL ("_x0000_" in the file), which the database refuses.
+  const grid = read.map((r) => r?.map((c) => (typeof c === "string" ? storable(c) : c)))
   const headerIndex = grid
     .slice(0, HEADER_SEARCH_ROWS)
     .findIndex((r) => String(r?.[0] ?? "").trim() === STUDENT_CODE_HEADER)

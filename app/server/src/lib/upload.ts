@@ -5,6 +5,7 @@
  */
 import type { FastifyRequest } from "fastify"
 import { BadRequestError } from "./errors.js"
+import { storable } from "./storable-text.js"
 
 const UNREADABLE = "อ่านไฟล์ที่ส่งมาไม่ได้ — เลือกไฟล์แล้วส่งใหม่อีกครั้ง"
 
@@ -24,5 +25,5 @@ export async function readUpload(
     const tooLarge = (err as { code?: unknown }).code === "FST_REQ_FILE_TOO_LARGE"
     throw new BadRequestError(tooLarge ? "ไฟล์ใหญ่เกิน 10 MB" : UNREADABLE)
   }
-  return { buffer, fileName: part.filename.slice(0, 200) || "upload.xlsx" }
+  return { buffer, fileName: storable(part.filename).slice(0, 200) || "upload.xlsx" }
 }

@@ -82,7 +82,7 @@ export class ActivityController {
 
   close = async (req: FastifyRequest, reply: FastifyReply) => {
     const { activityId } = activityParamsSchema.parse(req.params)
-    const { blank, reason } = closeSchema.parse(req.body ?? {})
+    const { blank, reason } = closeSchema.parse(req.body === undefined ? {} : req.body)
     const result = await this.service.close(
       activityId,
       authorizedCourseId(req),
