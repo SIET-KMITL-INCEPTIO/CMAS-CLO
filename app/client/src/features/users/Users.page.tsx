@@ -23,7 +23,9 @@ import { UserForm } from "./UserForm.tsx"
 import type { ListedUser } from "./users.api.ts"
 import { ROLE_TH } from "../../types/user.types.ts"
 import { useApproveUser, useSetUserActive, useUsers } from "./useUsers.ts"
+import { failureOf } from "../../components/page/failureOf.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { PageState } from "../../components/page/PageState.tsx"
 import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 type Group = "all" | "PENDING" | "INSTRUCTOR" | "ADMIN" | "off"
@@ -44,6 +46,7 @@ export default function Users() {
 function ManageUsers() {
   const me = useAuthStore((s) => s.me)
   const q = useUsers()
+  const failure = failureOf(q)
   const approve = useApproveUser()
   const setActive = useSetUserActive()
   const [group, setGroup] = useState<Group>("all")
@@ -123,6 +126,10 @@ function ManageUsers() {
         <ScrollX label="ตารางผู้ใช้" className="card overflow-hidden">
           {q.isLoading ? (
             <Loading className="px-4 py-6" />
+          ) : failure ? (
+            <PageState {...failure} what="รายชื่อผู้ใช้">
+              {null}
+            </PageState>
           ) : list.length === 0 ? (
             <p className="px-4 py-10 text-center text-[14px] text-dim">
               {needle ? "ไม่พบผู้ใช้ที่ตรงกับคำค้น" : "ไม่มีผู้ใช้ในกลุ่มนี้"}

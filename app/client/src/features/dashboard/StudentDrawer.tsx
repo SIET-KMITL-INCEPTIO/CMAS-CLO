@@ -10,6 +10,7 @@ import type { StudentResult } from "./dashboard.types.ts"
 import { RemediationPlan } from "./RemediationPlan.tsx"
 import { useStudentResult } from "./useDashboard.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { errorText } from "../../lib/errorText.ts"
 
 const CLO_TONE = { PASS: "ok", AT_RISK: "bad", NOT_EVALUATED: "nil" } as const
 const CLO_TH = { PASS: "ผ่าน", AT_RISK: "ยังไม่ผ่าน", NOT_EVALUATED: "ยังไม่มีคะแนน" } as const
@@ -151,7 +152,7 @@ export function StudentDrawer({
       {q.isLoading ? (
         <Loading />
       ) : q.isError ? (
-        <div className="text-[14px] text-bad">{q.error.message}</div>
+        <div className="text-[14px] text-bad">{errorText(q.error)}</div>
       ) : (
         q.data && (
           <Result key={q.data.student.id} r={q.data} courseId={courseId} canEdit={canEdit} />

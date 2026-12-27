@@ -2,6 +2,7 @@
 import { toast } from "sonner"
 import { Loading } from "../../components/page/Loading.tsx"
 import { useExcelLinks, useRevokeExcel } from "./useExcel.ts"
+import { errorText } from "../../lib/errorText.ts"
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })
@@ -23,7 +24,7 @@ export function ExcelConnections() {
       {links.isLoading ? (
         <Loading className="py-2" />
       ) : links.error ? (
-        <p className="text-[14px] text-bad">{links.error.message}</p>
+        <p className="text-[14px] text-bad">{errorText(links.error)}</p>
       ) : !links.data?.length ? (
         <p className="text-[14px] text-dim">ไม่มี Excel ที่เชื่อมต่ออยู่</p>
       ) : (

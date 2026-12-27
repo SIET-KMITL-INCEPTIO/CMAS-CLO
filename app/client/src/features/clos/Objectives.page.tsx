@@ -24,7 +24,9 @@ import {
   useObjectivesOf,
   useSetObjectiveWeights,
 } from "./useClos.ts"
+import { failureOf } from "../../components/page/failureOf.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { PageState } from "../../components/page/PageState.tsx"
 import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 const TITLE = "จุดประสงค์เชิงพฤติกรรม"
@@ -79,8 +81,15 @@ export default function Objectives() {
     </>
   )
 
+  const failure = failureOf(list, criteria)
   let body
   if (list.isLoading) body = <Loading />
+  else if (failure)
+    body = (
+      <PageState {...failure} what="จุดประสงค์">
+        {null}
+      </PageState>
+    )
   else if (clos.length === 0)
     body = (
       <div className="card px-6 py-10 text-center">
@@ -97,6 +106,7 @@ export default function Objectives() {
         {clos.map((c, i) => {
           const q = perClo[i]
           const objs = q?.data ?? []
+          const objsFailure = q ? failureOf(q) : null
           const sum = objs.reduce((t, o) => t + (o.weight ?? 0), 0)
           return (
             <section
@@ -164,6 +174,14 @@ export default function Objectives() {
                       <tr>
                         <td colSpan={4} className="py-4">
                           <Loading />
+                        </td>
+                      </tr>
+                    ) : objsFailure ? (
+                      <tr>
+                        <td colSpan={4} className="py-4">
+                          <PageState {...objsFailure} what="จุดประสงค์">
+                            {null}
+                          </PageState>
                         </td>
                       </tr>
                     ) : objs.length === 0 ? (
