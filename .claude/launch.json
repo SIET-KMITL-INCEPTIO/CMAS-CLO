@@ -30,6 +30,21 @@
       "autoPort": false
     },
     {
+      "name": "client-dev-5174",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "app/client", "--", "--port", "5174", "--strictPort"],
+      "port": 5174,
+      "autoPort": false
+    },
+    {
+      "name": "server-dev-5174",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "app/server"],
+      "env": { "CORS_ORIGIN": "http://localhost:5174" },
+      "port": 3001,
+      "autoPort": false
+    },
+    {
       "name": "docs-pages",
       "runtimeExecutable": "python",
       "runtimeArgs": [
