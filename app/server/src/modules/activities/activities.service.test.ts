@@ -60,12 +60,14 @@ function setup(over: Record<string, unknown> = {}, locked: Record<string, unknow
     lastForCustomType: vi.fn(async () => null as unknown),
     // Like the real ones: run the service's plan on the locked rows, then "write" what it returns.
     create: vi.fn(async (_c: string, plan: Plan) => {
-      written.push(plan(now))
-      return activity(written.at(-1))
+      const row = plan(now)
+      written.push(row)
+      return activity(row)
     }),
     update: vi.fn(async (_id: string, _c: string, _max: number | undefined, plan: Plan) => {
-      written.push(plan(now))
-      return activity(written.at(-1))
+      const row = plan(now)
+      written.push(row)
+      return activity(row)
     }),
     countScores: vi.fn(async () => 0),
     delete: vi.fn(async () => {}),
