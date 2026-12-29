@@ -37,8 +37,6 @@ PORT = 5190
 CLIENT = f'http://localhost:{PORT}'
 DIST = 'node_modules/.perf-dist'  # ใต้ app/client · git และ linter ข้าม
 LIMIT_MS = 2000  # NFR-01
-THAI_MONTHS = ('มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม',
-               'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม')
 
 
 def build_client():
@@ -78,23 +76,6 @@ def passes(row):
     return max(row['first']['p95'], row['reload']['p95']) < LIMIT_MS
 
 
-def line(ax, xs, ys, color, label):
-    ax.plot(xs, ys, color=color, lw=2, marker='o', ms=7, mec='white', mew=1.5, label=label, zorder=3,
-            clip_on=False)
-
-
-def tidy(ax):
-    ax.yaxis.set_major_formatter(lambda v, _: f'{v:,.0f}')
-    ax.grid(axis='y')
-    ax.tick_params(length=0)
-
-
-def limit_line(ax, x, **text):
-    ax.axhline(LIMIT_MS, color=report.MUTED, lw=1.5, ls=(0, (6, 4)), zorder=2)
-    if text:
-        ax.text(x, LIMIT_MS, 'เกณฑ์ 2 วินาที', color=report.MUTED, va='bottom', **text)
-
-
 def short(name):
     """ชื่อหน้าบนแกนนอน: วงเล็บลงบรรทัดใหม่"""
     return name.replace(' (', '\n(').replace(' / ', ' /\n')
@@ -104,7 +85,7 @@ def chart_pages(rows, out):
     fig, ax = report.plt.subplots(figsize=(9.6, 4.6), layout='constrained')
     xs = range(len(rows))
     for key, label, color in MODES:
-        line(ax, xs, [r[key]['p50'] for r in rows], color, label)
+        report.line(ax, xs, [r[key]['p50'] for r in rows], color, label)
     top = max(LIMIT_MS, *(r[k]['p50'] for r in rows for k, *_ in MODES))
     for x, r in enumerate(rows):
         a, b = r['first']['p50'], r['reload']['p50']
@@ -113,10 +94,10 @@ def chart_pages(rows, out):
             ax.annotate(f'{v:,.0f}', (x, v), xytext=(0, 9 if up else -9), textcoords='offset points',
                         ha='center', va='bottom' if up else 'top', fontsize=9, zorder=4,
                         bbox={'facecolor': 'white', 'edgecolor': 'none', 'pad': 0.8})
-    limit_line(ax, len(rows) - 0.6, ha='right')
+    report.limit_line(ax, LIMIT_MS, len(rows) - 0.6, 'เกณฑ์ 2 วินาที', ha='right')
     ax.set(ylim=(0, top * 1.18), xlim=(-0.5, len(rows) - 0.5), ylabel='มัธยฐานจนข้อมูลขึ้นจอ (ms)')
     ax.set_xticks(xs, [short(r['name']) for r in rows], fontsize=9)
-    tidy(ax)
+    report.tidy(ax)
     ax.legend(loc='upper left', ncols=2)
     report.save(fig, out, '1-pages.png')
 
@@ -131,11 +112,11 @@ def chart_rounds(rows, samples, out):
         for key, label, color in MODES:
             ys = [s['ms'] for s in samples if s['page'] == r['name'] and s['mode'] == key]
             ax.plot(range(1, len(ys) + 1), ys, color=color, lw=1.8, marker='o', ms=4, label=label)
-        limit_line(ax, 0)
+        report.limit_line(ax, LIMIT_MS)
         ax.set(ylim=(0, top))
         ax.set_title(r['name'], fontsize=9.5)
         ax.xaxis.get_major_locator().set_params(integer=True)
-        tidy(ax)
+        report.tidy(ax)
     for ax in axes.flat[len(rows):]:
         ax.set_visible(False)
     fig.supxlabel('รอบที่', color=report.MUTED, fontsize=10)
@@ -149,10 +130,10 @@ def chart_stages(rows, out):
     top = max(r[mode][key] for r in rows for mode, *_ in MODES for key, *_ in STAGES)
     for ax, (mode, title, _) in zip(axes, MODES):
         for key, label, color in STAGES:
-            line(ax, range(len(rows)), [r[mode][key] for r in rows], color, label)
+            report.line(ax, range(len(rows)), [r[mode][key] for r in rows], color, label)
         ax.set_title(title)
         ax.set(ylim=(0, top * 1.08), xlim=(-0.5, len(rows) - 0.5), ylabel='มัธยฐาน (ms)')
-        tidy(ax)
+        report.tidy(ax)
     axes[1].set_xticks(range(len(rows)), [short(r['name']) for r in rows], fontsize=9)
     fig.legend(*axes[0].get_legend_handles_labels(), loc='outside upper right', ncols=3)
     report.save(fig, out, '3-stages.png')
@@ -193,25 +174,17 @@ def write_report(out, owner, reviewer):
     chart_rounds(rows, samples, out)
     chart_stages(rows, out)
     good = sum(map(passes, rows))
-    when = datetime.fromisoformat(meta['startedAt'])
     report.write_formal({
         'title': 'รายงานผลการทดสอบความเร็วในการเปิดหน้าเว็บ',
-        'subtitle': 'ระบบติดตามและประเมินผลลัพธ์การเรียนรู้ที่คาดหวังระดับรายวิชา (CMAS)',
-        'facts': [
-            ('วันที่ทดสอบ', f'{when.day} {THAI_MONTHS[when.month - 1]} {when.year + 543} เวลา {when:%H:%M} น.'),
-            ('ผู้จัดทำ', owner), ('ผู้ตรวจสอบ', reviewer),
-            ('วัตถุประสงค์', 'วัดเวลาตั้งแต่เริ่มเปิดหน้าจนข้อมูลขึ้นจอ เทียบเปิดครั้งแรก (cache ว่าง) กับรีโหลด'),
-            ('เกณฑ์', 'NFR-01: หน้าที่มีตารางแสดงผลใน < 2 วินาที ที่ 1 วิชา 200 นักศึกษา 20 กิจกรรม '
-                      '· รายงานนี้ใช้เกณฑ์เดียวกันกับทุกหน้า'),
-            ('รุ่นที่ทดสอบ', report.commit_of(meta)),
-            ('สภาพแวดล้อม', [f'ฐานข้อมูล: {meta["db"]}', f'เครื่อง: {meta["machine"]}',
-                              'Google Chrome กับหน้าเว็บที่ build สำหรับใช้งานจริง']),
-            ('วิธีวัด', f'หน้าละ {rounds} รอบ แต่ละรอบเปิดครั้งแรก 1 ครั้งแล้วรีโหลด 1 ครั้ง ด้วยข้อมูลสังเคราะห์'),
-            ('ข้อจำกัด', ['หน้าเว็บและเซิร์ฟเวอร์อยู่เครื่องเดียวกับเบราว์เซอร์ จึงไม่รวมเวลาส่งข้อมูลผ่านอินเทอร์เน็ต',
-                           'วัดทีละหน้า ไม่มีผู้ใช้อื่นใช้งานพร้อมกัน']),
-        ],
-        'summary': [('ผ่านเกณฑ์', good), ('ไม่ผ่านเกณฑ์', len(rows) - good),
-                    ('วัดไม่สำเร็จ', len(broken)), ('รวม (หน้า)', len(rows) + len(broken))],
+        'facts': report.facts(
+            meta, 'วัดเวลาตั้งแต่เริ่มเปิดหน้าจนข้อมูลขึ้นจอ เทียบเปิดครั้งแรก (cache ว่าง) กับรีโหลด',
+            'NFR-01: หน้าที่มีตารางแสดงผลใน < 2 วินาที ที่ 1 วิชา 200 นักศึกษา 20 กิจกรรม '
+            '· รายงานนี้ใช้เกณฑ์เดียวกันกับทุกหน้า',
+            f'หน้าละ {rounds} รอบ แต่ละรอบเปิดครั้งแรก 1 ครั้งแล้วรีโหลด 1 ครั้ง ด้วยข้อมูลสังเคราะห์',
+            ['หน้าเว็บและเซิร์ฟเวอร์อยู่เครื่องเดียวกับเบราว์เซอร์ จึงไม่รวมเวลาส่งข้อมูลผ่านอินเทอร์เน็ต',
+             'วัดทีละหน้า ไม่มีผู้ใช้อื่นใช้งานพร้อมกัน'], owner, reviewer,
+            ['Google Chrome กับหน้าเว็บที่ build สำหรับใช้งานจริง']),
+        'summary': report.verdict_slices(good, len(rows) - good, len(broken)), 'unit': 'หน้า',
         'findings': findings(rows, rounds) + [f'วัดไม่สำเร็จ: {name}' for name in broken],
     }, [
         {'title': 'เวลาเปิดหน้าเทียบเกณฑ์', 'img': '1-pages.png',
@@ -247,8 +220,7 @@ def main():
     ap = argparse.ArgumentParser(description='วัดเวลาเปิดหน้าครั้งแรกเทียบกับรีโหลด')
     ap.add_argument('--rounds', type=int, default=5, help='จำนวนรอบต่อหน้า')
     ap.add_argument('--db', choices=['docker', 'env'], default='docker')
-    ap.add_argument('--owner', default='ทีมพัฒนา CMAS', help='ชื่อผู้จัดทำบนหัวรายงาน')
-    ap.add_argument('--reviewer', default='ยังไม่ระบุ', help='ชื่อผู้ตรวจสอบบนหัวรายงาน')
+    report.add_name_args(ap)
     ap.add_argument('--from', dest='source', type=Path, metavar='โฟลเดอร์',
                     help='สร้างรายงานใหม่จากผลเดิม ไม่ต้องวัด')
     args = ap.parse_args()

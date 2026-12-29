@@ -15,7 +15,6 @@
 คู่มือ: docs/markdown/dev/planning/performance-test.md
 """
 import argparse
-import base64
 import csv
 import http.client
 import importlib.util
@@ -301,109 +300,152 @@ def ms_text(value):
     return 'ล้มทุกครั้ง' if value is None else report.fmt(value)
 
 
-def chart_rounds(data, rows, out):
-    """แต่ละจุดคือหนึ่งรอบ: เห็นว่าตัวเลขของขั้นไหนนิ่งหรือแกว่ง"""
-    fig, axes = plt.subplots(1, len(SIZES), figsize=(9, 5.4), sharey=True, sharex=True,
-                             layout='constrained')
-    for ax, size, color in zip(axes, SIZES, report.SIZE_RAMP):
-        for y, step in enumerate(data['steps']):
-            ms = per_round(rows, size, lambda r: r['step'] == step['name'])
-            ax.scatter(ms, [y] * len(ms), s=34, color=color, alpha=0.7, linewidths=0, zorder=2)
-            ax.plot([number(step['bySize'][str(size)]['p50'])] * 2, [y - 0.32, y + 0.32],
-                    color=report.INK, lw=2, zorder=3)
-        ax.set_title(f'{size} คน')
-        ax.set_xscale('log')
-        ax.xaxis.set_major_formatter(lambda v, _: f'{v:,.0f}')
-        ax.grid(axis='x')
-        ax.tick_params(length=0, which='both')
-    axes[0].set_yticks(range(len(STEPS)), STEPS)
-    axes[0].set_ylim(len(STEPS) - 0.5, -0.5)
-    fig.supxlabel('เวลารวมของขั้นต่อรอบ (ms, สเกล log) · ขีดดำ = มัธยฐาน', fontsize=10,
-                  color=report.MUTED)
-    report.save(fig, out, '3-rounds.png')
+def chart_steps(steps, out):
+    """ทุกขั้นตามลำดับที่ทำ เส้นละขนาดรายวิชา · สเกล log เพราะขั้นนำเข้าช้ากว่าขั้นอื่นหลายสิบเท่า"""
+    fig, ax = plt.subplots(figsize=(9.6, 4.8), layout='constrained')
+    for size, color in zip(SIZES, report.SIZE_RAMP):
+        report.line(ax, range(len(steps)), [number(s['bySize'][str(size)]['p50']) for s in steps], color,
+                    f'{size} คน')
+    ax.set_yscale('log')
+    report.name_ticks(ax, [s['name'] for s in steps])
+    report.tidy(ax)
+    ax.set_ylabel('มัธยฐานต่อรอบ (ms, สเกล log)')
+    ax.legend(loc='upper left', ncols=3)
+    report.save(fig, out, '2-steps.png')
 
 
-def chart_growth(data, out):
-    """ขั้นที่ปริมาณงานขึ้นกับจำนวนนักศึกษา: เส้นชันแค่ไหนเมื่อคนเพิ่ม 10 เท่า"""
-    names = (ROSTER, SCORES, RESULTS, GRADE, DELETE_COURSE)
-    fig, axes = plt.subplots(1, len(names), figsize=(9, 2.7), layout='constrained')
-    for ax, step in zip(axes, [s for s in data['steps'] if s['name'] in names]):
-        values = [{k: number(v) for k, v in step['bySize'][str(z)].items()} for z in SIZES]
-        ax.fill_between(SIZES, [v['min'] for v in values], [v['max'] for v in values],
-                        color=report.BLUE, alpha=0.15, linewidth=0)
-        ax.plot(SIZES, [v['p50'] for v in values], color=report.BLUE, lw=2, marker='o', ms=7,
-                mec='white', mew=1.5)
-        ax.set(xlim=(0, 540), ylim=(0, max((v['max'] for v in values if v['max'] == v['max']), default=1) * 1.12), title=step['name'])
-        ax.set_xticks(SIZES)
-        ax.yaxis.set_major_formatter(lambda v, _: f'{v:,.0f}')
-        ax.grid(axis='y')
-        ax.tick_params(length=0, labelsize=8.5)
-    axes[0].set_ylabel('ms ต่อรอบ')
-    fig.supxlabel('จำนวนนักศึกษา · แถบสี = รอบที่เร็วสุดถึงช้าสุด', fontsize=10, color=report.MUTED)
-    report.save(fig, out, '4-growth.png')
+def round_panels(rows):
+    """ช่องละขั้น เส้นละขนาด: เห็นว่าขั้นไหนนิ่งหรือแกว่ง"""
+    panels = []
+    for step in STEPS:
+        series = []
+        for size, color in zip(SIZES, report.SIZE_RAMP):
+            totals = {}
+            for r in rows:
+                if r['students'] == size and r['step'] == step:
+                    totals[r['round']] = totals.get(r['round'], 0) + r['ms']
+            series.append((f'{size} คน', color, list(totals), list(totals.values())))
+        panels.append((step, series))
+    return panels
 
 
-def write_report(data, rows, out):
+def write_report(out, owner=report.OWNER, reviewer=report.REVIEWER):
+    """กราฟและ report.html จาก summary.json กับ samples.csv"""
+    data = json.loads((out / 'summary.json').read_text(encoding='utf-8'))
+    with open(out / 'samples.csv', encoding='utf-8-sig', newline='') as f:
+        rows = [{**r, 'round': int(r['round']), 'students': int(r['students']), 'ms': float(r['ms'])}
+                for r in csv.DictReader(f)]
     m, fmt, table, sizes = data['meta'], report.fmt, report.table, [str(z) for z in SIZES]
-    report.chart_nfr({**data, 'nfr': [r for r in data['nfr'] if r['n']]}, out)
-    report.chart_by_size([{'name': s['name'], 'pass': True,
-                           'bySize': {z: number(s['bySize'][z]['p50']) for z in sizes}}
-                          for s in data['steps']],
-                         'มัธยฐานของเวลารวมต่อรอบ (ms)', out, '2-steps.png')
-    chart_rounds(data, rows, out)
-    chart_growth(data, out)
-    heads = [f'{z} คน' for z in sizes]
+    steps, nfr, failed, left = data['steps'], data['nfr'], data['failures'], data['database']
+    measured, heads, biggest = [r for r in nfr if r['n']], [f'{z} คน' for z in sizes], sizes[-1]
+    share = [(s['name'], s['bySize'][biggest]['p50'] or 0) for s in steps]
     labels = {'clos': 'CLO', 'objectives': 'จุดประสงค์', 'activities': 'กิจกรรม',
-              'criteria': 'การเชื่อมกิจกรรม–จุดประสงค์', 'students': 'นักศึกษา', 'scores': 'คะแนน',
+              'criteria': 'กิจกรรม–จุดประสงค์', 'students': 'นักศึกษา', 'scores': 'คะแนน',
               'uploadLogs': 'ประวัตินำเข้า', 'remediationPlans': 'แผนพัฒนาผู้เรียน'}
-    left = data['database']
-    sections = [
-        ('เทียบเกณฑ์ NFR', '1-nfr.png',
-         f'วัด {min(r["n"] for r in data["nfr"])}–{max(r["n"] for r in data["nfr"])} ครั้งต่อรายการ p95 จึงเท่ากับครั้งที่ช้าที่สุด · '
-         f'วิชา 200 คน (นำเข้าคะแนน 500 คน) × {ACTIVITIES} กิจกรรม',
-         table(['รายการ', 'NFR', 'p50', 'p95', 'เกณฑ์', 'ผล'],
-               [[r['name'], r['nfr'], ms_text(r['p50']), ms_text(r['p95']), f'< {fmt(r["limitMs"])}',
-                 report.verdict(r['pass'])] for r in data['nfr']])),
-        ('เวลาของแต่ละขั้น', '2-steps.png',
-         'รวมทุกคำขอในขั้นเดียวกัน ยิงทีละคำขอ · "ลบทีละรายการ" ลบอย่างละ '
-         f'{DELETES} รายการเท่ากันทุกขนาด ที่เหลือหายไปพร้อมรายวิชา',
-         table(['ขั้น', 'คำขอต่อรอบ', *heads],
-               [[s['name'], s['requests'], *(ms_text(s['bySize'][z]['p50']) for z in sizes)]
-                for s in data['steps']]
-               + [['รวมทั้ง workflow', sum(s['requests'] for s in data['steps']),
-                   *(ms_text(data['total'][z]) for z in sizes)]])),
-        ('ความนิ่งของแต่ละรอบ', '3-rounds.png', 'แต่ละจุดคือหนึ่งรอบ จุดที่กระจายกว้างแปลว่าเวลาแกว่ง',
-         table(['ขั้น', *(f'{h} เร็วสุด–ช้าสุด' for h in heads)],
-               [[s['name'], *(f'{v["min"]:,.0f}–{fmt(v["max"])} ({v["n"]} รอบ)' if v['n'] else 'ล้มทุกครั้ง'
-                              for v in (s['bySize'][z] for z in sizes))] for s in data['steps']])),
-        ('เมื่อจำนวนนักศึกษาเพิ่มขึ้น', '4-growth.png',
-         'เฉพาะขั้นที่ปริมาณงานขึ้นกับจำนวนนักศึกษา · แกนตั้งของแต่ละช่องไม่เท่ากัน',
-         table(['คำขอ (มัธยฐานต่อครั้ง)', *heads],
-               [[r['name'], *(ms_text(r['bySize'][z]) for z in sizes)] for r in data['requests']])),
-    ]
-    report.write_page(m, sections, out)
-    # ส่วนที่ไม่มีกราฟ: ต่อท้ายหน้าเดิม
-    failed = data['failures']
-    rows_html = (
-        '<section><h2>ขั้นที่ล้มเหลว</h2>'
-        + (f'<p>{len(failed)} ครั้ง (รวมอุ่นเครื่อง) · ไม่นำเวลาของขั้นที่ล้มมาคิด</p>'
-           + table(['รอบ', 'นักศึกษา', 'ขั้น', 'สาเหตุ'],
-                   [[f['round'] or 'อุ่นเครื่อง', f['students'], f['step'], f['error']]
-                    for f in failed]) if failed else '<p>ไม่มี</p>') + '</section>'
-        '<section><h2>ข้อมูลก่อนและหลังลบ</h2><p>จำนวนแถวต่อรายวิชาก่อนเริ่มลบ · '
-        'หลังลบ เปิดรายวิชาได้ 404 ทุกรอบ</p>'
-        + table(['ข้อมูล', *heads], [[label, *(f'{data["impact"][z][key]:,}' if data['impact'].get(z) else '—' for z in sizes)]
-                                     for key, label in labels.items()])
-        + '<p>ระบบไม่มีคำสั่งลบบัญชี มีแค่ระงับการใช้งาน แถวเหล่านี้จึงเหลืออยู่จนสคริปต์ลบให้</p>'
-        + table(['ตาราง', 'หลังจบ workflow', 'หลังเก็บกวาด'],
-                [[k, v, left['after'][k]] for k, v in left['before'].items()]) + '</section>')
-    page = out / 'report.html'
-    text = page.read_text(encoding='utf-8').replace('</body>', rows_html + '</body>')
-    # ฝังรูปไว้ในไฟล์ ส่งต่อ report.html ไฟล์เดียวได้
-    for png in out.glob('*.png'):
-        text = text.replace(f'src="{png.name}"', 'src="data:image/png;base64,'
-                            f'{base64.b64encode(png.read_bytes()).decode()}"')
-    page.write_text(text, encoding='utf-8')
+    counts = {z: data['impact'].get(z) or {} for z in sizes}
+
+    sections = []
+    if measured:
+        report.chart_limits(measured, out)
+        sections.append({
+            'title': 'เวลาตอบเทียบเกณฑ์', 'img': '1-nfr.png',
+            'note': 'ตัวเลขบนจุดคือ p95 · เส้นช่วยเทียบระหว่างรายการ ไม่ได้แสดงลำดับเวลา · '
+                    f'วัดรายการละไม่เกิน {max(r["n"] for r in nfr)} ครั้ง p95 จึงเท่ากับครั้งที่ช้าที่สุด',
+            'caption': 'p95 ของแต่ละรายการ คิดเป็นร้อยละของเกณฑ์', 'tableCaption': 'เวลาตอบเทียบเกณฑ์',
+            'table': table(['รายการ', 'NFR', 'นักศึกษา', 'p50', 'p95', 'เกณฑ์', 'ผล'],
+                           [[r['name'], r['nfr'], r['students'], ms_text(r['p50']), ms_text(r['p95']),
+                             f'< {fmt(r["limitMs"])}', report.verdict(r['pass'])] for r in nfr])})
+    chart_steps(steps, out)
+    sections.append({
+        'title': 'เวลาของแต่ละขั้น', 'img': '2-steps.png',
+        'note': 'เรียงตามลำดับที่ผู้ใช้ทำ รวมทุกคำขอในขั้นเดียวกัน · "ลบทีละรายการ" ลบอย่างละ '
+                f'{DELETES} รายการเท่ากันทุกขนาด ที่เหลือหายไปพร้อมรายวิชา',
+        'caption': 'มัธยฐานของเวลาแต่ละขั้น แยกตามจำนวนนักศึกษา', 'tableCaption': 'มัธยฐานของเวลาแต่ละขั้น',
+        'table': table(['ขั้น', 'คำขอต่อรอบ', *heads],
+                       [[s['name'], s['requests'], *(ms_text(s['bySize'][z]['p50']) for z in sizes)]
+                        for s in steps]
+                       + [['รวมทั้ง workflow', sum(s['requests'] for s in steps),
+                           *(ms_text(data['total'][z]) for z in sizes)]])})
+    if any(v for _, v in share):
+        report.chart_pie(report.top_slices(share), 'ms', out, '3-share.png')
+        sections.append({
+            'title': 'เวลาหมดไปกับขั้นไหน', 'img': '3-share.png',
+            'note': 'คิดจากมัธยฐานของแต่ละขั้นรวมกัน',
+            'caption': f'สัดส่วนเวลาของแต่ละขั้น ที่วิชา {biggest} คน'})
+    report.chart_panels(round_panels(rows), out, '4-rounds.png', 'รอบที่', 'เวลารวมของขั้น (ms)', cols=5)
+    sections.append({
+        'title': 'ความสม่ำเสมอในแต่ละรอบ', 'img': '4-rounds.png',
+        'note': 'เส้นที่ราบแปลว่าเวลาคงที่ทุกรอบ · แกนตั้งของแต่ละช่องไม่เท่ากัน',
+        'caption': 'เวลาของแต่ละรอบ แยกตามขั้นและจำนวนนักศึกษา', 'tableCaption': 'รอบที่เร็วที่สุดและช้าที่สุด',
+        'table': table(['ขั้น', *(f'{h} เร็วสุด–ช้าสุด' for h in heads)],
+                       [[s['name'], *(f'{v["min"]:,.0f}–{fmt(v["max"])} ({v["n"]} รอบ)' if v['n']
+                                      else 'ล้มทุกครั้ง' for v in (s['bySize'][z] for z in sizes))]
+                        for s in steps])})
+    names = (ROSTER, SCORES, RESULTS, GRADE, DELETE_COURSE)
+    report.chart_by_size([{'name': s['name'], 'bySize': {z: number(s['bySize'][z]['p50']) for z in sizes}}
+                          for s in steps if s['name'] in names], 'มัธยฐานต่อรอบ (ms)', out, '5-growth.png', cols=5)
+    sections.append({
+        'title': 'เมื่อจำนวนนักศึกษาเพิ่มขึ้น', 'img': '5-growth.png',
+        'note': 'เฉพาะขั้นที่ปริมาณงานขึ้นกับจำนวนนักศึกษา · แกนตั้งของแต่ละช่องไม่เท่ากัน',
+        'caption': 'มัธยฐานของเวลาตามจำนวนนักศึกษา', 'tableCaption': 'มัธยฐานต่อหนึ่งคำขอ',
+        'table': table(['คำขอ', *heads], [[r['name'], *(ms_text(r['bySize'][z]) for z in sizes)]
+                                          for r in data['requests']])})
+    if any(counts.values()):
+        report.chart_by_size([{'name': label, 'bySize': {z: number(counts[z].get(key)) for z in sizes}}
+                              for key, label in labels.items()], 'จำนวนแถว', out, '6-rows.png')
+        sections.append({
+            'title': 'ข้อมูลในรายวิชาก่อนลบ', 'img': '6-rows.png',
+            'note': 'เส้นราบคือข้อมูลที่เท่ากันทุกขนาด เส้นชันคือข้อมูลที่เพิ่มตามจำนวนนักศึกษา · '
+                    'หลังลบรายวิชา รอบที่สำเร็จเปิดรายวิชาได้ 404 ทุกรอบ · แกนตั้งของแต่ละช่องไม่เท่ากัน',
+            'caption': 'จำนวนแถวต่อรายวิชาก่อนเริ่มลบ', 'tableCaption': 'จำนวนแถวต่อรายวิชาก่อนเริ่มลบ',
+            'table': table(['ข้อมูล', *heads],
+                           [[label, *(f'{counts[z][key]:,}' if counts[z] else '—' for z in sizes)]
+                            for key, label in labels.items()])})
+    before, after = left['before'], left['after']
+    kept = {'title': 'ข้อมูลที่เหลือหลังจบ workflow',
+            'note': 'ระบบไม่มีคำสั่งลบบัญชี มีแค่ระงับการใช้งาน แถวเหล่านี้จึงเหลืออยู่จนสคริปต์ลบให้ · '
+                    f'หลังสคริปต์เก็บกวาดเหลือ {sum(after.values()):,} แถว',
+            'tableCaption': 'จำนวนแถวก่อนและหลังเก็บกวาด',
+            'table': table(['ตาราง', 'หลังจบ workflow', 'หลังเก็บกวาด'],
+                           [[k, v, after[k]] for k, v in before.items()])}
+    if any(before.values()):
+        report.chart_pie(report.top_slices(before.items()), 'แถว', out, '7-left.png')
+        kept.update(img='7-left.png', caption='แถวที่เหลือหลังจบ workflow แยกตามตาราง')
+    sections.append(kept)
+    if failed:
+        by_step = {}
+        for f in failed:
+            by_step[f['step']] = by_step.get(f['step'], 0) + 1
+        report.chart_pie(report.top_slices(by_step.items()), 'ครั้ง', out, '8-failures.png')
+        sections.append({
+            'title': 'ขั้นที่ล้มเหลว', 'img': '8-failures.png', 'note': 'ไม่นำเวลาของขั้นที่ล้มมาคิด',
+            'caption': 'จำนวนครั้งที่ล้มเหลวแยกตามขั้น (รวมอุ่นเครื่อง)', 'tableCaption': 'สาเหตุของแต่ละครั้ง',
+            'table': table(['รอบ', 'นักศึกษา', 'ขั้น', 'สาเหตุ'],
+                           [[f['round'] or 'อุ่นเครื่อง', f['students'], f['step'], f['error']]
+                            for f in failed])})
+
+    good, total = sum(r['pass'] for r in nfr), data['total']
+    found = report.limit_findings(nfr)
+    if all(total[z] for z in sizes):
+        found.append('เวลารวมทั้ง workflow: ' + ' · '.join(f'{z} คน {total[z] / 1000:.1f} วินาที' for z in sizes))
+    top = max(share, key=lambda s: s[1])
+    if top[1]:
+        found.append(f'ที่ {biggest} คน ขั้นที่ใช้เวลามากที่สุดคือ {top[0]} {fmt(top[1])}')
+    found.append(f'มีขั้นที่ล้มเหลว {len(failed)} ครั้ง' if failed else 'ไม่มีขั้นที่ล้มเหลว')
+    report.write_formal({
+        'title': 'รายงานผลการทดสอบความเร็วตลอดขั้นตอนการใช้งาน',
+        'facts': report.facts(
+            m, 'วัดเวลาตอบของ API ตั้งแต่สร้างบัญชีจนลบข้อมูล ที่วิชา ' + ', '.join(sizes) + ' คน',
+            ['NFR-01: หน้าที่มีตาราง < 2 วินาที', 'NFR-02: คำนวณผลลัพธ์ < 1 วินาที',
+             'NFR-03: นำเข้าคะแนน 500 แถว < 10 วินาที'],
+            f'ขนาดละ {m["rounds"]} รอบ ทำขั้นเดียวกันด้วยข้อมูลชุดเดียวกัน '
+            f'({CLOS} CLO {ACTIVITIES} กิจกรรม) และสลับขนาดทุกรอบ',
+            ['เป็นเวลาของ API เท่านั้น ไม่รวมเวลาที่เบราว์เซอร์วาดหน้า', 'ใช้ข้อมูลสังเคราะห์ ยิงทีละคำขอ'],
+            owner, reviewer),
+        'summary': report.verdict_slices(good, len(measured) - good, len(nfr) - len(measured)),
+        'unit': 'รายการ', 'findings': found,
+    }, sections, out)
+    perf.say(f'รายงาน: {out / "report.html"}')
 
 
 # ── รัน ──────────────────────────────────────────────────────────────────
@@ -477,7 +519,13 @@ def main():
                     metavar=f'1-{MAX_ROUNDS}', help='จำนวนรอบต่อขนาด')
     ap.add_argument('--out', type=Path, help='โฟลเดอร์ผล (ค่าเริ่มต้น reports/perf/flow-<เวลา>)')
     ap.add_argument('--clean', action='store_true', help='ลบข้อมูล FLOW-* ที่ค้าง แล้วจบ')
+    ap.add_argument('--from', dest='source', type=Path, metavar='โฟลเดอร์',
+                    help='สร้างรายงานใหม่จากผลเดิม ไม่ต้องวัด')
+    report.add_name_args(ap)
     args = ap.parse_args()
+    if args.source:
+        write_report(args.source, args.owner, args.reviewer)
+        return 0
     if args.clean:
         done = flow_db(perf.env_database_url(), 'clean', 'all')
         perf.say(f'ลบแล้ว: {done["before"]}')
@@ -528,8 +576,7 @@ def main():
     data = summarize(meta, rows, impact, failures, database)
     (out / 'summary.json').write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n',
                                       encoding='utf-8')
-    write_report(data, rows, out)
-    perf.say(f'รายงาน: {out / "report.html"}')
+    write_report(out, args.owner, args.reviewer)
     failed = [r['name'] for r in data['nfr'] if not r['pass']]
     left = {k: v for k, v in database['after'].items() if v}
     if failures:
