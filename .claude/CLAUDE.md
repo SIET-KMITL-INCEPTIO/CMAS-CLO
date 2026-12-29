@@ -80,6 +80,7 @@ npm run dev              # client + server
 npm run verify           # format:check + lint + typecheck + test + build (run before push)
 npm run test:unit        # unit tests with enforced coverage (what CI's `unit` job runs)
 npm run test:e2e         # Playwright smoke; run `npm run build` first, DATABASE_URL must be disposable
+npm run test:report      # every suite on throwaway databases → reports/all-<time>/index.html (~1 h; -- --skip mutation)
 npm run db:migrate:dev   # create + apply migration (pass --name snake_case_verb_noun)
 npm run db:seed
 npm run docs:build       # docs/markdown → docs/html

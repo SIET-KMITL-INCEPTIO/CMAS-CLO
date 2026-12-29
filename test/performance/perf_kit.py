@@ -116,39 +116,73 @@ def _run_case(case, apis, rounds):
     return times
 
 
-def _write_report(meta, results, out):
-    rows, by_size, samples = [], [], []
+def _save(meta, results, out):
+    """ผลดิบลง samples.csv และค่าสรุปลง summary.json"""
+    rows, by_size = [], []
     for case, times in results:
-        judged = [('single', case['name'], 1, ms, 200) for ms in times[case['judged']]]
-        stats = perf.stats(judged)
-        rows.append({'name': case['name'], 'nfr': f'ต้องเสร็จภายใน {case["limit"] / 1000:g} วินาที',
-                     'limitMs': case['limit'], 'students': case['judged'], **stats,
+        stats = perf.stats([(None, None, None, ms) for ms in times[case['judged']]])
+        rows.append({'name': case['name'], 'limitMs': case['limit'], 'students': case['judged'], **stats,
                      'pass': stats['p95'] < case['limit']})
-        by_size.append({'name': case['name'], 'pass': True,
+        by_size.append({'name': case['name'],
                         'bySize': {s: perf.percentile(ms, 50) for s, ms in times.items()}})
-        samples += [{'phase': 'single', 'name': case['name'], 'ms': r[3]} for r in judged]
-    data = {'meta': meta, 'nfr': rows}
     with open(out / 'samples.csv', 'w', newline='', encoding='utf-8-sig') as f:
         writer = csv.writer(f)
         writer.writerow(['name', 'students', 'ms'])
         writer.writerows((case['name'], size, f'{ms:.2f}') for case, times in results
                          for size, values in times.items() for ms in values)
     (out / 'summary.json').write_text(
-        json.dumps({**data, 'bySize': by_size}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-
-    report.chart_nfr(data, out)
-    report.chart_spread(data, samples, out)
-    report.chart_by_size(by_size, 'มัธยฐานของเวลาตอบ (ms)', out, '3-size.png')
-    fmt = report.fmt
-    report.write_page(meta, [
-        ('เทียบเกณฑ์', '1-nfr.png', 'เป็นเวลาของ API เท่านั้น ยังไม่รวมเวลาที่เบราว์เซอร์วาดหน้า',
-         report.table(['เคส', 'นักศึกษา', 'จำนวนครั้ง', 'p50', 'p95', 'สูงสุด', 'เกณฑ์', 'ผล'],
-                      [[r['name'], r['students'], r['n'], fmt(r['p50']), fmt(r['p95']), fmt(r['max']),
-                        f'< {fmt(r["limitMs"])}', report.verdict(r['pass'])] for r in rows])),
-        ('การกระจายของเวลาตอบ', '2-spread.png', 'แต่ละจุดคือหนึ่งรอบ', ''),
-        ('เมื่อรายวิชาใหญ่ขึ้น', '3-size.png',
-         'แท่งที่ยาวขึ้นตามจำนวนนักศึกษา คือจุดที่จะช้าก่อนเมื่อข้อมูลโต', '')], out)
+        json.dumps({'meta': meta, 'nfr': rows, 'bySize': by_size}, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8')
     return rows
+
+
+def write_report(out, owner=report.OWNER, reviewer=report.REVIEWER):
+    """กราฟและ report.html จาก summary.json กับ samples.csv"""
+    data = json.loads((out / 'summary.json').read_text(encoding='utf-8'))
+    with open(out / 'samples.csv', encoding='utf-8-sig', newline='') as f:
+        samples = list(csv.DictReader(f))
+    rows, by_size, fmt = data['nfr'], data['bySize'], report.fmt
+    sizes = list(by_size[0]['bySize'])
+    report.chart_limits(rows, out)
+    panels = []
+    for r in rows:
+        ms = [float(s['ms']) for s in samples if s['name'] == r['name'] and s['students'] == r['students']]
+        panels.append((r['name'], [(None, report.BLUE, range(1, len(ms) + 1), ms)]))
+    report.chart_panels(panels, out, '2-spread.png', 'รอบที่', 'เวลารวมของเคส (ms)')
+    report.chart_by_size(by_size, 'มัธยฐาน (ms)', out, '3-size.png')
+    good = sum(r['pass'] for r in rows)
+    growth = max(by_size, key=lambda r: r['bySize'][sizes[-1]] / r['bySize'][sizes[0]])
+    first, last = growth['bySize'][sizes[0]], growth['bySize'][sizes[-1]]
+    report.write_formal({
+        'title': 'รายงานผลการทดสอบความเร็วของเคสที่ทีมกำหนด',
+        'facts': report.facts(
+            data['meta'], 'วัดเวลาของงานที่ผู้ใช้ทำบ่อย และดูว่าช้าลงแค่ไหนเมื่อรายวิชาใหญ่ขึ้น',
+            'แต่ละเคสกำหนดเกณฑ์ของตัวเองใน perf-my-tests.py (อ้างอิง SRS หรือค่าตั้งต้นของทีม)',
+            f'เคสละ {max(r["n"] for r in rows)} รอบต่อขนาดรายวิชา ({", ".join(sizes)} คน) ยิงทีละคำขอ '
+            'ตัดสินที่ ' + ', '.join(sorted({r['students'] for r in rows}, key=int)) + ' คน',
+            ['เป็นเวลาของ API เท่านั้น ไม่รวมเวลาที่เบราว์เซอร์วาดหน้า', 'ใช้ข้อมูลสังเคราะห์'], owner, reviewer),
+        'summary': report.verdict_slices(good, len(rows) - good), 'unit': 'เคส',
+        'findings': report.limit_findings(rows, 'เคส') + [
+            f'เคสที่ช้าลงมากที่สุดเมื่อนักศึกษาเพิ่มจาก {sizes[0]} เป็น {sizes[-1]} คนคือ {growth["name"]} '
+            f'จาก {fmt(first)} เป็น {fmt(last)}'],
+    }, [
+        {'title': 'เวลาเทียบเกณฑ์', 'img': '1-nfr.png',
+         'note': 'ตัวเลขบนจุดคือ p95 · เส้นช่วยเทียบระหว่างเคส ไม่ได้แสดงลำดับเวลา · จุดยิ่งต่ำยิ่งเร็วกว่าเกณฑ์',
+         'caption': 'p95 ของแต่ละเคส คิดเป็นร้อยละของเกณฑ์', 'tableCaption': 'เวลาของแต่ละเคสเทียบเกณฑ์',
+         'table': report.table(['เคส', 'นักศึกษา', 'จำนวนครั้ง', 'p50', 'p95', 'สูงสุด', 'เกณฑ์', 'ผล'],
+                               [[r['name'], r['students'], r['n'], fmt(r['p50']), fmt(r['p95']),
+                                 fmt(r['max']), f'< {fmt(r["limitMs"])}', report.verdict(r['pass'])]
+                                for r in rows])},
+        {'title': 'ความสม่ำเสมอในแต่ละรอบ', 'img': '2-spread.png',
+         'note': 'เส้นที่ราบแปลว่าเวลาคงที่ทุกรอบ · แกนตั้งของแต่ละช่องไม่เท่ากัน',
+         'caption': 'เวลาของแต่ละรอบ แยกตามเคส'},
+        {'title': 'เมื่อรายวิชาใหญ่ขึ้น', 'img': '3-size.png',
+         'note': 'เส้นที่ชันขึ้นคือเคสที่จะช้าก่อนเมื่อข้อมูลโต · แกนตั้งของแต่ละช่องไม่เท่ากัน',
+         'caption': 'มัธยฐานของเวลาตามจำนวนนักศึกษา', 'tableCaption': 'มัธยฐานตามจำนวนนักศึกษา',
+         'table': report.table(['เคส', *(f'{z} คน' for z in sizes)],
+                               [[r['name'], *(fmt(r['bySize'][z]) for z in sizes)] for r in by_size])},
+    ], out)
+    perf.say(f'รายงาน: {out / "report.html"}')
 
 
 def main():
@@ -159,7 +193,13 @@ def main():
     ap.add_argument('--rounds', type=int, default=20, help='จำนวนรอบต่อเคสต่อขนาดรายวิชา')
     ap.add_argument('--db', choices=['docker', 'env'], default='docker')
     ap.add_argument('--connections', type=int, metavar='N', help='แทน connection_limit')
+    ap.add_argument('--from', dest='source', type=Path, metavar='โฟลเดอร์',
+                    help='สร้างรายงานใหม่จากผลเดิม ไม่ต้องวัด')
+    report.add_name_args(ap)
     args = ap.parse_args()
+    if args.source:
+        write_report(args.source, args.owner, args.reviewer)
+        return
     if args.rounds < 1:
         ap.error('--rounds ต้องมากกว่า 0')
     cases = [t for t in TESTS if not args.only or args.only in t['name']]
@@ -192,9 +232,9 @@ def main():
 
     slow = []
     if results:
-        rows = _write_report(perf.run_facts(started, args.db, args.connections), results, out)
+        rows = _save(perf.run_facts(started, args.db, args.connections), results, out)
+        write_report(out, args.owner, args.reviewer)
         slow = [r['name'] for r in rows if not r['pass']]
-        perf.say(f'รายงาน: {out / "report.html"}')
     else:
         out.rmdir()
     if slow:
