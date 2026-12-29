@@ -1,0 +1,28 @@
+# Laid over docker-compose.prod.yml by the CI `compose` job (NFR-21): the same two
+# production images, with a throwaway Postgres in place of Supabase.
+#
+#   docker compose -f docker-compose.prod.yml -f test/deploy/compose.smoke.yml up --build
+#
+# NODE_ENV=test because production refuses a database without sslmode and an
+# http:// CORS_ORIGIN (app/server/src/lib/env.schema.ts), and there is no TLS here.
+services:
+  db:
+    image: postgres:16@sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cmas
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "cmas"]
+      interval: 2s
+      retries: 30
+
+  server:
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/cmas
+      DIRECT_URL: postgresql://postgres:postgres@db:5432/cmas
+    depends_on:
+      db:
+        condition: service_healthy
