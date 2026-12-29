@@ -95,6 +95,8 @@ export class ScoreRepository {
    * cells the rules refuse, else cells that no longer hold what the client last saw.
    * The locks last until the transaction ends, so nothing it found can change before
    * the write: no closing, withdrawal, freeze or other score in between.
+   * Students are locked against other score writers too: an empty cell has no row of its
+   * own to lock, so two first scores for it would both find it empty and both be written.
    * Lock order is the same for every writer: course, activities, students, scores.
    */
   private async inspect(
@@ -115,7 +117,7 @@ export class ScoreRepository {
              EXISTS (SELECT 1 FROM "StudentGrade" g WHERE g."studentId" = s.id) AS frozen
         FROM "Student" s
        WHERE s."courseId" = ${courseId} AND s.id = ANY(${studentIds}::text[])
-       ORDER BY s.id FOR SHARE OF s`
+       ORDER BY s.id FOR NO KEY UPDATE OF s`
     const refused = check({ students, activities })
     const none = { now: new Map<string, CellValue>() }
     if (refused.length) return { refused, conflicts: [], ...none }

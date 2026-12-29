@@ -3,6 +3,7 @@
 
     python test/performance/perf-report.py reports/perf/<เวลา>
 """
+import base64
 import csv
 import html
 import json
@@ -14,7 +15,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.font_manager import fontManager  # noqa: E402
 
-BLUE, ORANGE, RED = '#257de0', '#f47230', '#dc3c3d'
+BLUE, ORANGE, VIOLET, RED = '#257de0', '#f47230', '#7a4fc0', '#dc3c3d'
 SIZE_RAMP = ['#84b9f3', '#338ced', '#1757ac']  # น้อย → มาก
 INK, MUTED, GRID, AXIS = '#191919', '#666666', '#e7e7e7', '#c2c2c2'
 
@@ -170,8 +171,6 @@ def write_page(m, sections, out):
     """sections = [(หัวข้อ, ไฟล์รูป, คำอธิบาย, ตาราง html)]"""
     body = ''.join(f'<section><h2>{t}</h2><p>{note}</p><img src="{img}" alt="กราฟ{t}">{tbl}</section>'
                    for t, img, note, tbl in sections)
-    facts = [m['startedAt'].replace('T', ' '), f'commit {m["commit"]}'
-             + (' + แก้ไขที่ยังไม่ commit' if m['dirty'] else ''), m['db'], m['machine']]
     (out / 'report.html').write_text(f'''<!DOCTYPE html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>ผลทดสอบความเร็ว CMAS</title><style>
@@ -182,7 +181,64 @@ img{{width:100%;height:auto}}.scroll{{overflow-x:auto}}
 table{{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}}
 th,td{{text-align:left;padding:6px 10px;border-bottom:1px solid {GRID};white-space:nowrap}}
 th{{color:{MUTED};font-weight:600}}</style></head><body>
-<h1>ผลทดสอบความเร็ว CMAS</h1><p>{html.escape(" · ".join(facts))}</p>{body}</body></html>
+<h1>ผลทดสอบความเร็ว CMAS</h1><p>{html.escape(" · ".join([m['startedAt'].replace('T', ' '), commit_of(m), m['db'], m['machine']]))}</p>{body}</body></html>
+''', encoding='utf-8')
+
+
+def commit_of(m):
+    return f'commit {m["commit"]}' + (' + แก้ไขที่ยังไม่ commit' if m['dirty'] else '')
+
+
+def embed(out, name):
+    """รูปในตัวไฟล์ html: ส่งต่อไฟล์เดียวได้"""
+    return 'data:image/png;base64,' + base64.b64encode((out / name).read_bytes()).decode()
+
+
+def write_formal(doc, sections, out):
+    """รายงานฉบับส่งต่อ
+
+    doc = {title, subtitle, facts: [(หัวข้อ, ค่า หรือรายการ)], summary: [(ผล, จำนวน)], findings: [ข้อความ]}
+    sections = [{title, note, img, caption, table, tableCaption}]
+    """
+    esc = html.escape
+
+    def value(v):
+        return esc(v) if isinstance(v, str) else '<ul>' + ''.join(f'<li>{esc(x)}</li>' for x in v) + '</ul>'
+
+    facts = ''.join(f'<tr><th>{esc(k)}</th><td>{value(v)}</td></tr>' for k, v in doc['facts'])
+    counts = ''.join(f'<tr><th>{esc(k)}</th><td>{v}</td></tr>' for k, v in doc['summary'])
+    body = ''
+    for n, s in enumerate(sections, 2):
+        body += (f'<section><h2>{n}. {esc(s["title"])}</h2><p>{esc(s["note"])}</p>'
+                 f'<figure><img src="{embed(out, s["img"])}" alt="{esc(s["caption"])}">'
+                 f'<figcaption>รูปที่ {n - 1} {esc(s["caption"])}</figcaption></figure>'
+                 f'<p class="cap">ตารางที่ {n - 1} {esc(s["tableCaption"])}</p>{s["table"]}</section>')
+    (out / 'report.html').write_text(f'''<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>{esc(doc["title"])}</title><style>
+body{{font:16px/1.65 "Leelawadee UI","Noto Sans Thai",system-ui,sans-serif;color:{INK};background:#fff;
+max-width:960px;margin:0 auto;padding:48px 24px}}
+header{{border-bottom:2px solid {INK};padding-bottom:16px}}
+h1{{font-size:30px;line-height:1.35;margin:0;text-wrap:balance}}h2{{font-size:21px;margin:48px 0 4px}}
+h3{{font-size:16px;margin:24px 0 4px}}p{{margin:4px 0 12px;max-width:75ch}}header p{{margin:4px 0 0;color:{MUTED}}}
+figure{{margin:16px 0 28px}}img{{width:100%;height:auto;display:block}}
+figcaption,.cap{{font-size:14px;color:{MUTED};margin:8px 0 6px}}
+.scroll{{overflow-x:auto}}ul{{margin:0;padding-left:20px}}
+table{{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}}
+th,td{{text-align:left;padding:7px 10px;border-bottom:1px solid {GRID};vertical-align:top}}
+th{{font-weight:600}}.scroll th,.scroll td{{white-space:nowrap}}.scroll tr:first-child th{{border-bottom:1px solid {INK}}}
+.facts{{margin-top:20px;font-size:15px}}.facts th{{width:190px}}
+.counts{{width:auto;min-width:280px;font-size:15px}}.counts td{{text-align:right}}
+.counts tr:last-child>*{{border-top:1px solid {INK};font-weight:600}}
+@media(max-width:600px){{body{{padding:24px 16px}}h1{{font-size:24px}}.facts th{{width:110px}}}}
+@media print{{@page{{size:A4;margin:16mm}}body{{padding:0;max-width:none}}h2{{break-after:avoid}}
+figure,tr{{break-inside:avoid}}.scroll{{overflow:visible}}.scroll table{{font-size:11px}}}}
+</style></head><body>
+<header><h1>{esc(doc["title"])}</h1><p>{esc(doc["subtitle"])}</p></header>
+<table class="facts">{facts}</table>
+<section><h2>1. สรุปผล</h2><table class="counts">{counts}</table>
+<h3>ข้อค้นพบ</h3><ul>{"".join(f"<li>{esc(x)}</li>" for x in doc["findings"])}</ul></section>
+{body}</body></html>
 ''', encoding='utf-8')
 
 

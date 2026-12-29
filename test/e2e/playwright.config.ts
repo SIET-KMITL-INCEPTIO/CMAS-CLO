@@ -17,6 +17,16 @@ const CLIENT_DIST = process.env.E2E_CLIENT_DIST ?? "dist"
 const SERVER = `http://localhost:${SERVER_PORT}`
 const CLIENT = `http://localhost:${CLIENT_PORT}`
 const CI = Boolean(process.env.CI)
+// The other browsers run browser.spec.ts alone: sign-in, routing, cookies and tabs are
+// where browsers differ. Set E2E_ALL_BROWSERS=1 (CI does) and install them first.
+const OTHER_BROWSERS = process.env.E2E_ALL_BROWSERS
+  ? ([
+      ["firefox", "Desktop Firefox"],
+      ["webkit", "Desktop Safari"],
+      ["mobile-chrome", "Pixel 7"],
+      ["mobile-safari", "iPhone 14"],
+    ] as const)
+  : []
 
 const inherited = Object.fromEntries(
   Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -40,6 +50,11 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], channel: process.env.E2E_CHANNEL } },
+    ...OTHER_BROWSERS.map(([name, device]) => ({
+      name,
+      testMatch: "browser.spec.ts",
+      use: { ...devices[device] },
+    })),
   ],
   webServer: [
     {

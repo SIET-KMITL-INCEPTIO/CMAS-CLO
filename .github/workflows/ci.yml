@@ -254,6 +254,8 @@ jobs:
       RATE_LIMIT_MAX: "1000"
       # The a11y spec loads ~30 signed-in pages from one IP; each load refreshes the session.
       AUTH_REFRESH_LIMIT_MAX: "1000"
+      # Also run browser.spec.ts in Firefox, WebKit and two phone sizes.
+      E2E_ALL_BROWSERS: "1"
 
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -289,10 +291,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          key: playwright-all-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Run E2E smoke
         run: npm run test:e2e

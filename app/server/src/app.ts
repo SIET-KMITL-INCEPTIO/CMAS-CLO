@@ -4,6 +4,7 @@
  */
 import Fastify, {
   type FastifyInstance,
+  type FastifyRequest,
   type FastifyServerOptions,
   type RouteOptions,
 } from "fastify"
@@ -31,12 +32,26 @@ export const API_PREFIX = "/api/v1"
 // serializer or a `request.log.info(request)` later would. Redact anyway.
 const REDACT = ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]']
 
+// NFR-08: a query string can carry a student's name or code (the roster's ?q=),
+// so the request log records the path alone.
+export const loggerOptions = {
+  redact: REDACT,
+  serializers: {
+    req: (request: FastifyRequest) => ({
+      method: request.method,
+      url: request.url.split("?")[0],
+      host: request.host,
+      remoteAddress: request.ip,
+    }),
+  },
+}
+
 export function defaultLogger(): FastifyServerOptions["logger"] {
   if (env.NODE_ENV === "test") return false
   if (env.NODE_ENV === "development") {
-    return { redact: REDACT, transport: { target: "pino-pretty" } }
+    return { ...loggerOptions, transport: { target: "pino-pretty" } }
   }
-  return { redact: REDACT }
+  return loggerOptions
 }
 
 type BuildOptions = {
