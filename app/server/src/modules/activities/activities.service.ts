@@ -1,6 +1,11 @@
 import { BusinessRuleError, ConflictError, NotFoundError } from "../../lib/errors.js"
 import { computedCloWeights, groupKey, near, round2, sameIds, sumBy } from "../../lib/weights.js"
-import type { ActivityRepository, ActivityRow } from "./activity.repository.js"
+import {
+  nextOrder,
+  type ActivityRepository,
+  type ActivityRow,
+  type CourseActivities,
+} from "./activity.repository.js"
 import type {
   ActivityType,
   CreateActivityInput,
@@ -71,7 +76,7 @@ export class ActivityService {
   }
 
   private async withTotal(courseId: string, a: ActivityRow) {
-    const totalWeight = round2(await this.activities.otherWeights(courseId))
+    const totalWeight = round2(await this.activities.totalWeight(courseId))
     return {
       data: this.toDto(a, { scoredCount: 0, studentCount: 0 }),
       meta: { totalWeight, isWeightComplete: near(totalWeight, 100) },
@@ -82,11 +87,14 @@ export class ActivityService {
    * FR-43 (2569-10-19): below 100 saves with a warning; above 100 is refused
    * with the room that is left, so the instructor knows what to type.
    */
-  private async assertTotal(courseId: string, weight: number, exceptId?: string) {
-    this.checkTotal(round2(await this.activities.otherWeights(courseId, exceptId)), weight)
-  }
-
-  private checkTotal(others: number, weight: number) {
+  private checkWeight(now: CourseActivities, weight: number | undefined, exceptId?: string) {
+    if (weight === undefined) return
+    if (now.mode === "GROUP") {
+      throw new BusinessRuleError("รายวิชานี้กรอกน้ำหนักรายกลุ่ม — แก้น้ำหนักที่กลุ่มแทน")
+    }
+    const others = round2(
+      now.activities.reduce((s, a) => (a.id === exceptId ? s : s + a.weight), 0),
+    )
     if (others + weight > 100 + 0.005) {
       throw new BusinessRuleError(
         `กิจกรรมอื่นรวม ${others}% แล้ว — ใส่ได้ไม่เกิน ${round2(Math.max(0, 100 - others))}%`,
@@ -102,103 +110,80 @@ export class ActivityService {
   }
 
   async create(courseId: string, input: CreateActivityInput) {
-    // NFR-01: independent reads, one round trip together; the rules below keep their order.
-    const [mode, others, orders, method] = await Promise.all([
-      this.activities.weightMode(courseId),
-      this.activities.otherWeights(courseId),
-      this.activities.orders(courseId),
-      input.assessmentMethod
-        ? {
-            assessmentMethod: input.assessmentMethod,
-            assessmentLabel: input.assessmentLabel ?? "",
-          }
-        : this.defaultMethod(courseId, input.type, input.typeLabel),
-    ])
-    if (mode === "GROUP" && input.weight !== undefined) {
-      throw new BusinessRuleError("รายวิชานี้กรอกน้ำหนักรายกลุ่ม — แก้น้ำหนักที่กลุ่มแทน")
-    }
-    const weight = mode === "GROUP" ? 0 : (input.weight ?? 0)
-    this.checkTotal(round2(others), weight)
-
-    if (input.order !== undefined && orders.some((o) => o.order === input.order)) {
-      throw new ConflictError("ลำดับนี้มีกิจกรรมอยู่แล้ว")
-    }
-    const order = input.order ?? Math.max(-1, ...orders.map((o) => o.order)) + 1
-
+    const method = input.assessmentMethod
+      ? { assessmentMethod: input.assessmentMethod, assessmentLabel: input.assessmentLabel ?? "" }
+      : await this.defaultMethod(courseId, input.type, input.typeLabel)
     const passScore = input.passScore ?? round2(input.maxScore / 2)
 
-    const created = await this.activities.create({
-      courseId,
-      name: input.name,
-      type: input.type,
-      typeLabel: input.typeLabel ?? "",
-      ...method,
-      criteriaNote: input.criteriaNote,
-      maxScore: input.maxScore,
-      passScore,
-      passMark: round2((passScore / input.maxScore) * 100),
-      weight,
-      order,
+    const created = await this.activities.create(courseId, (now) => {
+      this.checkWeight(now, input.weight)
+      if (input.order !== undefined && now.activities.some((a) => a.order === input.order)) {
+        throw new ConflictError("ลำดับนี้มีกิจกรรมอยู่แล้ว")
+      }
+      return {
+        name: input.name,
+        type: input.type,
+        typeLabel: input.typeLabel ?? "",
+        ...method,
+        criteriaNote: input.criteriaNote,
+        maxScore: input.maxScore,
+        passScore,
+        passMark: round2((passScore / input.maxScore) * 100),
+        weight: input.weight ?? 0,
+        order: input.order ?? nextOrder(now.activities),
+      }
     })
     return this.withTotal(courseId, created)
   }
 
   /** Design #37. */
   async update(activityId: string, courseId: string, input: UpdateActivityInput) {
-    const current = await this.single(activityId)
-    const mode = await this.activities.weightMode(courseId)
-    if (mode === "GROUP" && input.weight !== undefined) {
-      throw new BusinessRuleError("รายวิชานี้กรอกน้ำหนักรายกลุ่ม — แก้น้ำหนักที่กลุ่มแทน")
-    }
-    if (input.weight !== undefined) await this.assertTotal(courseId, input.weight, activityId)
+    const before = await this.single(activityId)
+    // Looked up here, not in the plan: that runs while the course is locked.
+    const newTypesMethod =
+      input.type && input.type !== before.type && !input.assessmentMethod
+        ? await this.defaultMethod(courseId, input.type, input.typeLabel ?? before.typeLabel)
+        : null
 
-    const type = input.type ?? current.type
-    const typeLabel = type === "CUSTOM" ? (input.typeLabel ?? current.typeLabel) : ""
-    if (type === "CUSTOM" && !typeLabel) throw new BusinessRuleError("ประเภทที่กำหนดเองต้องมีชื่อ")
+    const updated = await this.activities.update(activityId, courseId, input.maxScore, (now) => {
+      const { current, above } = now
+      if (!current) throw new NotFoundError(ACTIVITY_NOT_FOUND)
+      this.checkWeight(now, input.weight, activityId)
 
-    let method: { assessmentMethod: Method; assessmentLabel: string }
-    if (input.assessmentMethod) {
-      method = {
-        assessmentMethod: input.assessmentMethod,
-        assessmentLabel: input.assessmentLabel ?? "",
+      const type = input.type ?? current.type
+      const typeLabel = type === "CUSTOM" ? (input.typeLabel ?? current.typeLabel) : ""
+      if (type === "CUSTOM" && !typeLabel)
+        throw new BusinessRuleError("ประเภทที่กำหนดเองต้องมีชื่อ")
+
+      const method = input.assessmentMethod
+        ? { assessmentMethod: input.assessmentMethod, assessmentLabel: input.assessmentLabel ?? "" }
+        : (newTypesMethod ?? {
+            assessmentMethod: current.assessmentMethod,
+            assessmentLabel: input.assessmentLabel ?? current.assessmentLabel,
+          })
+      if (method.assessmentMethod === "CUSTOM" && !method.assessmentLabel) {
+        throw new BusinessRuleError("วิธีประเมินที่กำหนดเองต้องมีชื่อ")
       }
-    } else if (input.type && input.type !== current.type) {
-      method = await this.defaultMethod(courseId, type, typeLabel)
-    } else {
-      method = {
-        assessmentMethod: current.assessmentMethod,
-        assessmentLabel: input.assessmentLabel ?? current.assessmentLabel,
-      }
-    }
-    if (method.assessmentMethod === "CUSTOM" && !method.assessmentLabel) {
-      throw new BusinessRuleError("วิธีประเมินที่กำหนดเองต้องมีชื่อ")
-    }
 
-    const maxScore = input.maxScore ?? current.maxScore
-    // NFR-12: refuse before the trigger does, and say which scores are in the way. Never round them (Q5).
-    if (input.maxScore !== undefined && input.maxScore < current.maxScore) {
-      const above = await this.activities.countScoresAbove(activityId, maxScore)
-      if (above > 0) {
-        const { _max } = await this.activities.maxExistingScore(activityId)
+      const maxScore = input.maxScore ?? current.maxScore
+      // NFR-12: refuse before the trigger does, and say which scores are in the way. Never round them (Q5).
+      if (maxScore < current.maxScore && above.count > 0) {
         throw new BusinessRuleError(
-          `มี ${above} คะแนนสูงกว่าคะแนนเต็มใหม่ — แก้คะแนนเหล่านั้นก่อน`,
-          {
-            conflictingScores: above,
-            maxExistingScore: _max.score,
-          },
+          `มี ${above.count} คะแนนสูงกว่าคะแนนเต็มใหม่ — แก้คะแนนเหล่านั้นก่อน`,
+          { conflictingScores: above.count, maxExistingScore: above.highest },
         )
       }
-    }
-    const passScore = input.passScore ?? current.passScore
-    if (passScore !== null && passScore > maxScore) {
-      throw new BusinessRuleError("คะแนนผ่านต้องไม่เกินคะแนนเต็ม")
-    }
+      const passScore = input.passScore ?? current.passScore
+      if (passScore !== null && passScore > maxScore) {
+        throw new BusinessRuleError("คะแนนผ่านต้องไม่เกินคะแนนเต็ม")
+      }
 
-    const updated = await this.activities.update(activityId, courseId, {
-      ...input,
-      typeLabel,
-      ...method,
-      ...(passScore !== null ? { passMark: round2((passScore / maxScore) * 100) } : {}),
+      return {
+        ...input,
+        typeLabel,
+        ...method,
+        ...(passScore !== null ? { passMark: round2((passScore / maxScore) * 100) } : {}),
+      }
     })
     return this.withTotal(courseId, updated)
   }
@@ -213,21 +198,17 @@ export class ActivityService {
 
   /** Design #36: the list must be exactly this course's activities, each once. */
   async reorder(courseId: string, order: string[]) {
-    const ids = new Set((await this.activities.orders(courseId)).map((o) => o.id))
-    if (!sameIds(order, ids)) {
-      throw new BusinessRuleError("ลำดับต้องมีกิจกรรมของรายวิชานี้ครบทุกรายการ รายการละครั้ง")
-    }
-    await this.activities.reorder(order)
+    await this.activities.reorder(courseId, order, (ids) => {
+      if (!sameIds(order, ids)) {
+        throw new BusinessRuleError("ลำดับต้องมีกิจกรรมของรายวิชานี้ครบทุกรายการ รายการละครั้ง")
+      }
+    })
     return this.list(courseId)
   }
 
   async duplicate(activityId: string, courseId: string) {
     const source = await this.single(activityId)
-    const orders = await this.activities.orders(courseId)
-    const copy = await this.activities.duplicate(
-      source,
-      Math.max(-1, ...orders.map((o) => o.order)) + 1,
-    )
+    const copy = await this.activities.duplicate(source)
     return this.withTotal(courseId, copy)
   }
 
