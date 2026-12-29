@@ -381,6 +381,53 @@ jobs:
           only-fixed: true
           output-format: table
 
+  compose:
+    name: Docker Compose smoke
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml:test/deploy/compose.smoke.yml
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cmas
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/cmas
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+
+      # The one file a new machine has to write by hand. The secret is made per run.
+      - name: Write the server's .env
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          printf 'JWT_SECRET=%s\nGOOGLE_CLIENT_ID=compose.apps.googleusercontent.com\n' "$secret" > app/server/.env
+
+      - name: Start the database and apply migrations
+        run: |
+          docker compose up -d --wait db
+          npm run db:migrate:deploy
+
+      - name: Start the whole stack
+        run: docker compose up -d --build
+
+      - name: Smoke
+        run: |
+          get() { curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$1"; }
+          get http://localhost:3001/api/v1/health
+          get http://localhost:5173/ | grep -q '<div id="root"'
+          get http://localhost:5173/auth/login | grep -q '<div id="root"'
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs --tail 100
+
   codeql:
     name: CodeQL
     needs: changes
@@ -524,6 +571,7 @@ jobs:
         build,
         e2e,
         docker,
+        compose,
         codeql,
         dependency-review,
         secrets,

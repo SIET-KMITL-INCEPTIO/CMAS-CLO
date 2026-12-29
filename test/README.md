@@ -27,3 +27,5 @@
 ## unit test ไม่ได้อยู่ที่นี่
 
 `*.test.ts` อยู่ข้างไฟล์ที่ทดสอบใน `app/client/src` และ `app/server/src` รันด้วย `npm test`
+
+`deploy/compose.smoke.yml`: overlay that runs `docker-compose.prod.yml` against a throwaway Postgres (CI job `compose`).
