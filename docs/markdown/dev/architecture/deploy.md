@@ -105,7 +105,13 @@ workflow รัน [smoke.mjs](../../../../scripts/smoke.mjs) ให้ (health,
 node scripts/smoke.mjs https://<server> https://<client>
 ```
 
-smoke เข้าระบบไม่ได้ และไม่ได้ตรวจว่า server ต่อฐานข้อมูลได้ **ต้องตรวจมือ**
+smoke เข้าระบบไม่ได้ และไม่ได้ตรวจว่า server ต่อฐานข้อมูลได้ ให้รันชุดเต็มต่อ (เข้าระบบ กรอกทุกฟอร์ม แล้วลบข้อมูลทดสอบ) โดย `DATABASE_URL` ต้องเป็นฐานข้อมูลของเว็บนั้น · ดู [test/README.md](../../../../test/README.md)
+
+```powershell
+npm run test:online -- --url https://<client>
+```
+
+**ที่ยังต้องตรวจมือ**
 
 - [ ] เข้าระบบด้วย Google แล้ว**รีเฟรชหน้า** ยังอยู่ในระบบ
 - [ ] เปิดสองแท็บ แก้คะแนนแท็บหนึ่ง อีกแท็บอัปเดตเอง (SSE ผ่าน Vercel)

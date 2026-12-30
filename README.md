@@ -102,26 +102,27 @@ Each app deploys independently. They share nothing but the API contract and
 
 ## Commands
 
-| Command                             | Does                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------- |
-| `npm run setup`                     | One-time project setup (idempotent)                                   |
-| `npm run dev`                       | Client + server together                                              |
-| `npm run dev:client` / `dev:server` | One side only                                                         |
-| `npm run build`                     | Build both apps                                                       |
-| `npm test`                          | Run all tests (Vitest)                                                |
-| `npm run test:coverage`             | Tests with coverage report                                            |
-| `npm run test:unit`                 | Unit tests with enforced coverage (CI `unit` job)                     |
-| `npm run test:e2e`                  | Playwright smoke; `npm run build` first, disposable DB                |
-| `npm run test:e2e:local`            | Same, own Docker DB and ports; `-- journey` = every form              |
-| `npm run perf`                      | API speed test against NFR-01…03, with graphs (needs Docker)          |
-| `npm run perf:my`                   | Speed cases you write in `test/performance/perf-my-tests.py`, graphed |
-| `npm run perf:pages`                | First visit vs reload of each page in a real browser, graphed         |
-| `npm run perf:flow`                 | Whole workflow at 50/200/500 students on Supabase, graphed            |
-| `npm run lint` / `lint:fix`         | ESLint across both workspaces                                         |
-| `npm run typecheck`                 | TypeScript, including test files                                      |
-| `npm run format` / `format:check`   | Prettier (code only — `docs/` is excluded)                            |
-| **`npm run verify`**                | **format + lint + typecheck + test + build — run before push**        |
-| `npm run clean`                     | Remove build output and coverage                                      |
+| Command                             | Does                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `npm run setup`                     | One-time project setup (idempotent)                                                                   |
+| `npm run dev`                       | Client + server together                                                                              |
+| `npm run dev:client` / `dev:server` | One side only                                                                                         |
+| `npm run build`                     | Build both apps                                                                                       |
+| `npm test`                          | Run all tests (Vitest)                                                                                |
+| `npm run test:coverage`             | Tests with coverage report                                                                            |
+| `npm run test:unit`                 | Unit tests with enforced coverage (CI `unit` job)                                                     |
+| `npm run test:e2e`                  | Playwright smoke; `npm run build` first, disposable DB                                                |
+| `npm run test:e2e:local`            | Same, own Docker DB and ports; `-- journey` = every form                                              |
+| `npm run test:online`               | Checks, every form and speed on Supabase, compared with local; `-- --url https://…` = a deployed site |
+| `npm run perf`                      | API speed test against NFR-01…03, with graphs (needs Docker)                                          |
+| `npm run perf:my`                   | Speed cases you write in `test/performance/perf-my-tests.py`, graphed                                 |
+| `npm run perf:pages`                | First visit vs reload of each page in a real browser, graphed                                         |
+| `npm run perf:flow`                 | Whole workflow at 50/200/500 students on Supabase, graphed                                            |
+| `npm run lint` / `lint:fix`         | ESLint across both workspaces                                                                         |
+| `npm run typecheck`                 | TypeScript, including test files                                                                      |
+| `npm run format` / `format:check`   | Prettier (code only — `docs/` is excluded)                                                            |
+| **`npm run verify`**                | **format + lint + typecheck + test + build — run before push**                                        |
+| `npm run clean`                     | Remove build output and coverage                                                                      |
 
 ### Database
 

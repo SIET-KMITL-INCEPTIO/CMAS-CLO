@@ -3,7 +3,7 @@ import { createRequire } from "node:module"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test"
-import { API, prisma } from "../support/session"
+import { API, ONLINE, prisma } from "../support/session"
 import { recordTraffic } from "../support/traffic"
 
 /**
@@ -11,15 +11,17 @@ import { recordTraffic } from "../support/traffic"
  * every form is filled in, and every write waits for the server's answer.
  * reports/journey/report.html then lists each request with its response.
  *
- *   npm run test:e2e:local -- journey
+ *   npm run test:e2e:local -- journey     # throwaway database
+ *   npm run test:online                    # Supabase or a deployed site → reports/online-<time>/
  */
 const XLSX = createRequire(path.resolve(__dirname, "../../../app/server/package.json"))(
   "xlsx",
 ) as typeof import("xlsx")
 
-const ADMIN = "admin@cmas.local"
-const INSTRUCTOR = "instructor1@cmas.local"
-const INSTRUCTOR_2 = "instructor2@cmas.local"
+const DOMAIN = process.env.E2E_ACCOUNT_DOMAIN ?? "cmas.local"
+const ADMIN = `admin@${DOMAIN}`
+const INSTRUCTOR = `instructor1@${DOMAIN}`
+const INSTRUCTOR_2 = `instructor2@${DOMAIN}`
 // A new code each run: a run that stopped half-way leaves its course behind.
 const CODE = `9${String(Date.now()).slice(-7)}`
 const MIDTERM = "สอบกลางภาค"
@@ -108,10 +110,13 @@ async function openEmailLink(page: Page, email: string) {
   await page.getByLabel("อีเมล").fill("not-an-email")
   await button(page.locator("form"), "ส่งลิงก์เข้าสู่ระบบ").click()
   await expect(page.getByText("กรอกอีเมลให้ถูกต้อง")).toBeVisible()
-  await page.getByLabel("อีเมล").fill(email)
-  await write(page, "POST", /\/auth\/email-link$/, () =>
-    button(page.locator("form"), "ส่งลิงก์เข้าสู่ระบบ").click(),
-  )
+  // A deployed site would really mail the address, which does not exist.
+  if (!ONLINE) {
+    await page.getByLabel("อีเมล").fill(email)
+    await write(page, "POST", /\/auth\/email-link$/, () =>
+      button(page.locator("form"), "ส่งลิงก์เข้าสู่ระบบ").click(),
+    )
+  }
   // The mail itself is not sent in a test: store a link of our own, as the server would.
   const token = randomBytes(32).toString("base64url")
   await prisma.emailVerificationToken.create({
@@ -148,10 +153,14 @@ async function walk(
   body: (step: (title: string, run: () => Promise<void>) => Promise<void>) => Promise<void>,
   refused: RegExp[] = [],
 ) {
-  test.setTimeout(180_000)
-  page.setDefaultTimeout(5_000)
+  test.setTimeout(ONLINE ? 900_000 : 180_000)
+  page.setDefaultTimeout(ONLINE ? 30_000 : 5_000)
   // Google's sign-in script is not used here, and waiting for it ties the result to the network.
-  await page.route(/^https:/, (route) => route.abort())
+  const ours = [process.env.E2E_SITE_URL, new URL(API).origin]
+  await page.route(
+    (url) => url.protocol === "https:" && !ours.includes(url.origin),
+    (route) => route.abort(),
+  )
   const traffic = recordTraffic(page)
   try {
     await body((title, run) =>
@@ -204,8 +213,8 @@ test("a course from sign-in to deletion", async ({ page }) => {
         await button(page, "ตั้งค่ารายวิชา").click()
         const form = dialog(page, /ตั้งค่ารายวิชา/)
         await form.getByLabel("ชื่อรายวิชา (อังกฤษ)").fill("End to End Edited")
-        await form.getByLabel("ค้นหาผู้สอน").fill("instructor2")
-        await button(form, /instructor2@cmas\.local/).click()
+        await form.getByLabel("ค้นหาผู้สอน").fill(INSTRUCTOR_2)
+        await button(form, new RegExp(INSTRUCTOR_2)).click()
         await write(page, "POST", /\/instructors$/, () => button(form, "บันทึกการแก้ไข").click())
         await expect(form).toBeHidden()
 
@@ -512,7 +521,7 @@ test("Excel connection and own account", async ({ page }) => {
 
 test("an administrator manages accounts", async ({ page }) => {
   await walk(page, "3-admin", async (step) => {
-    const outsider = `outsider-${Date.now()}@example.com`
+    const outsider = `outsider-${Date.now()}@${DOMAIN}`
     await step("16. สมัครด้วยอีเมลนอกคณะ", async () => {
       await openEmailLink(page, outsider)
       await expect(page.getByText("รอผู้ดูแลระบบอนุมัติ")).toBeVisible()
@@ -521,7 +530,7 @@ test("an administrator manages accounts", async ({ page }) => {
     await step("17. ผู้ดูแลระบบจัดการบัญชี", async () => {
       await signInByEmail(page, ADMIN)
       await page.goto("/admin/users")
-      const email = `journey-${Date.now()}@cmas.test`
+      const email = `journey-${Date.now()}@${DOMAIN}`
       await button(page, "+ เพิ่มบัญชี").click()
       const add = dialog(page, "เพิ่มบัญชีผู้ใช้")
       await add.getByLabel("อีเมล").fill(email)

@@ -22,6 +22,8 @@ reports/perf/
 reports/all-*/
 # Request/response record of the walkthrough (test/e2e/tests/journey.spec.ts)
 reports/journey/
+# The same report over the internet (npm run test:online)
+reports/online-*/
 .stryker-tmp/
 
 # Environment
