@@ -5,9 +5,12 @@
     npm run test:report -- --skip mutation           # ข้ามบางชุด
     npm run test:report -- --only static,unit        # เฉพาะบางชุด
     npm run test:report -- --from reports/all-<เวลา>  # สร้างรายงานใหม่จากผลเดิม ไม่ต้องรัน
+    npm run test:online                              # กับ Supabase: อะไรเสีย ที่ไหน เพราะอะไร เทียบกับ local
+    npm run test:online -- --only e2e                # เฉพาะบางชุด: db, e2e, perf
 
 ชุด: static · unit · db · mutation · e2e · perf · เปิดผลที่ reports/all-<เวลา>/index.html
-ใช้ Postgres ชั่วคราวใน Docker ทุกชุด ไม่แตะฐานข้อมูลใน app/server/.env
+ใช้ Postgres ชั่วคราวใน Docker ทุกชุด ไม่แตะฐานข้อมูลใน app/server/.env · ยกเว้น --online ที่ใช้ฐานข้อมูลนั้น
+(ผลที่ reports/online-<เวลา>/ · ตัวเลือก --url --api --read-only --clean ดู test/e2e/run-online.mjs)
 ต้องมี: Docker, Google Chrome, pip install matplotlib openpyxl
 """
 import argparse
@@ -18,12 +21,15 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+
+import compare_local
 
 
 def _load(file):
@@ -37,32 +43,39 @@ def _load(file):
 perf, report = _load('perf-test'), _load('perf-report')
 plt, esc, ROOT = report.plt, html.escape, perf.ROOT
 GROUPS = ('static', 'unit', 'db', 'mutation', 'e2e', 'perf')
+ONLINE_GROUPS = {'db': ('db-connect', 'db-migrate', 'db-drift'), 'e2e': ('e2e',), 'perf': compare_local.SPEED_KEYS}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
 CHECKS = {'format-check': 'รูปแบบโค้ด (Prettier)', 'lint': 'กฎการเขียนโค้ด (ESLint)',
           'typecheck': 'ชนิดข้อมูล (TypeScript)', 'db-validate': 'schema.prisma', 'api-design': 'รูปแบบ API',
           'doc-links': 'ลิงก์ในเอกสาร', 'excel-addin': 'ไฟล์ Excel add-in', 'build': 'Build',
-          'db-migrate': 'Migration จากฐานเปล่า', 'db-drift': 'Schema ตรงกับ migration',
+          'db-connect': 'เชื่อมต่อฐานข้อมูล', 'db-migrate': 'Migration จากฐานเปล่า', 'db-drift': 'Schema ตรงกับ migration',
           'db-seed': 'ข้อมูลตั้งต้น', 'db-seed-again': 'ข้อมูลตั้งต้นซ้ำ'}
 E2E_AREAS = {'a11y': 'Accessibility', 'api-boundary': 'ขอบเขตของ API', 'acceptance': 'เกณฑ์ตรวจรับ',
              'browser': 'พื้นฐานของเบราว์เซอร์', 'journey': 'กรอกทุกฟอร์มจนจบ'}
-SPEED = {'perf-api': ('ความเร็วของ API', ['perf']),
-         'perf-my': ('ความเร็วของเคสที่ทีมกำหนด', ['perf:my']),
-         'perf-pages': ('ความเร็วเปิดหน้าเว็บ', ['perf:pages']),
-         # ค่าเริ่มต้นของ perf:flow คือ Supabase ที่ทีมใช้ร่วมกัน
-         'perf-flow': ('ความเร็วตลอดขั้นตอนการใช้งาน', ['perf:flow', '--', '--db', 'docker'])}
+SPEED = {'perf-api': ('ความเร็วของ API', 'perf'),
+         'perf-my': ('ความเร็วของเคสที่ทีมกำหนด', 'perf:my'),
+         'perf-pages': ('ความเร็วเปิดหน้าเว็บ', 'perf:pages'),
+         'perf-flow': ('ความเร็วตลอดขั้นตอนการใช้งาน', 'perf:flow')}
+PATHS = {name: path.replace('{c}', ':id') for name, path, *_ in perf.ENDPOINTS}
+
+
+RUN_ONLINE = 'test/e2e/run-online.mjs'
+FLOW_DB = 'test/performance/data/flow-db.ts'
 
 
 # ── รัน ──────────────────────────────────────────────────────────────────
 
 class Runner:
     def __init__(self, out):
-        self.out = out
+        self.out, self.stopped = out, False
         for sub in ('logs', 'data'):
             (out / sub).mkdir(parents=True)
 
     def step(self, name, args, **env):
         """รันหนึ่งคำสั่ง เก็บ log และจดผลลง steps.tsv"""
+        if self.stopped:
+            return self.out / 'logs' / f'{name}.log'
         perf.phase(f'{name}: เริ่ม')
         started, log = time.perf_counter(), self.out / 'logs' / f'{name}.log'
         with open(log, 'wb') as f:
@@ -125,17 +138,42 @@ class Runner:
         for file in set((ROOT / 'app/server').glob('stryker-setup-*.js')) - before:
             file.unlink()
 
-    def e2e(self):
-        self.step('e2e', ['npm', 'run', 'test:e2e:local', '--', '--reporter=list,html,json'],
+    def playwright(self, *command, **env):
+        self.step('e2e', [*command, '--', '--reporter=list,html,json'],
                   PLAYWRIGHT_HTML_OUTPUT_DIR=str(self.out / 'e2e-detail'), PLAYWRIGHT_HTML_OPEN='never',
-                  PLAYWRIGHT_JSON_OUTPUT_NAME=str(self.out / 'data/e2e.json'))
+                  PLAYWRIGHT_JSON_OUTPUT_NAME=str(self.out / 'data/e2e.json'), **env)
+
+    def e2e(self):
+        self.playwright('npm', 'run', 'test:e2e:local')
         self.keep('reports/journey', 'journey-detail')
 
-    def perf(self):
+    def online(self, groups, options):
+        """กับฐานข้อมูลจริง: db อ่านอย่างเดียว · e2e กับ perf ลบข้อมูลที่ตัวเองสร้าง"""
+        def stop(*_):
+            # Ctrl+C ไปถึงสคริปต์ที่รันอยู่เอง: รอให้ลบข้อมูลทดสอบเสร็จ แล้วไม่เริ่มชุดถัดไป
+            self.stopped = True
+        signal.signal(signal.SIGINT, stop)
+        url = perf.env_database_url()
+        env = {'DATABASE_URL': url, 'DIRECT_URL': url}
+        if 'db' in groups:
+            schema = '--schema=database/schema.prisma'
+            self.step('db-connect', ['npx', 'tsx', FLOW_DB, 'ping'], **env)
+            self.step('db-migrate', ['npx', 'prisma', 'migrate', 'status', schema], **env)
+            # ส่ง URL ผ่าน env: เครื่องหมาย & ใน URL ทำให้ npx.cmd บน Windows ตัดคำสั่ง และรหัสผ่านไม่ขึ้นใน process list
+            self.step('db-drift', ['npx', 'prisma', 'migrate', 'diff', '--from-schema-datasource',
+                                   'database/schema.prisma', '--to-schema-datamodel', 'database/schema.prisma',
+                                   '--exit-code'], **env)
+        if 'e2e' in groups:
+            self.playwright('node', RUN_ONLINE, *options, E2E_TRAFFIC_DIR=str(self.out / 'journey-detail'))
+        if 'perf' in groups:
+            self.perf('env')
+
+    def perf(self, db='docker'):
         """ทีละชุด: ชุดอื่นที่รันพร้อมกันจะทำให้เวลาที่วัดผิด"""
         for name, (_, script) in SPEED.items():
-            log = self.step(name, ['npm', 'run', *script])
-            found = re.search(r'รายงาน: (.+?)[\\/]report\.html', log.read_text(encoding='utf-8', errors='replace'))
+            log = self.step(name, ['npm', 'run', script, '--', '--db', db])
+            found = log.exists() and re.search(r'รายงาน: (.+?)[\\/]report\.html',
+                                               log.read_text(encoding='utf-8', errors='replace'))
             if found:
                 self.keep(found[1], name)
 
@@ -202,6 +240,21 @@ def playwright_cases(out):
     return cases
 
 
+def journey_calls(out):
+    return [c for f in sorted((out / 'journey-detail').glob('*.json'))
+            for c in json.loads(f.read_text(encoding='utf-8'))]
+
+
+def step_times(calls):
+    """เวลาของทุกคำขอ แยกตามขั้น"""
+    steps = {}
+    for c in calls:
+        times = steps.setdefault(c['step'], [])
+        if c['ms'] >= 0:  # -1 = เบราว์เซอร์ไม่ได้บอกเวลา
+            times.append(c['ms'])
+    return steps
+
+
 def tally(cases):
     good, bad = (sum(c['status'] == s for c in cases) for s in ('passed', 'failed'))
     return good, bad, len(cases) - good - bad
@@ -223,6 +276,8 @@ class Book:
     def __init__(self, out, owner, reviewer):
         self.out, self.owner, self.reviewer, self.index = out, owner, reviewer, []
         self.meta = json.loads((out / 'data/meta.json').read_text(encoding='utf-8'))
+        self.online = self.meta.get('online', False)
+        self.labels = {**CHECKS, 'db-migrate': 'Migration ครบ'} if self.online else CHECKS
         with open(out / 'data/steps.tsv', encoding='utf-8', newline='') as f:
             self.steps = {name: (int(code), int(sec)) for name, code, sec in csv.reader(f, delimiter='\t')}
 
@@ -267,6 +322,7 @@ class Book:
                     textcoords='offset points', ha='right', va='center')
         ax.set_yscale('log')
         ax.set(xlabel='เคส เรียงจากเร็วที่สุดไปช้าที่สุด', ylabel='เวลา (ms, สเกล log)', xlim=(1, None))
+        ax.xaxis.get_major_locator().set_params(integer=True)
         report.tidy(ax)
         report.save(fig, folder, '2-times.png')
 
@@ -294,8 +350,8 @@ class Book:
                     tally(c)[1] > 0) for g, c in ranked)}
         return sections, listing
 
-    def cases(self, key, short, title, cases, heads, extra=(), db=None):
-        """extra = หัวข้อเฉพาะของชุดนี้ แทรกก่อนรายการทุกเคส"""
+    def cases(self, key, short, title, cases, heads, extra=(), db=None, last=(), notes=()):
+        """extra = หัวข้อเฉพาะของชุดนี้ แทรกก่อนรายการทุกเคส · last = ต่อท้าย เลขหัวข้ออื่นจึงไม่เลื่อน"""
         if key not in self.steps:
             return
         if not cases:
@@ -311,7 +367,7 @@ class Book:
         if code and not bad:
             found.append(f'เคสที่ได้รันผ่านทั้งหมด แต่คำสั่งจบด้วยรหัส {code} บางไฟล์อาจไม่ได้รัน ดู logs/{key}.log')
         found.append(f'เคสที่ช้าที่สุดใช้ {report.fmt(slowest["ms"])}: {slowest["name"]}')
-        self.write(key, title, heads, (good, bad, skipped), 'เคส', found, [*sections, *extra, listing], db=db)
+        self.write(key, title, heads, (good, bad, skipped), 'เคส', [*found, *notes], [*sections, *extra, listing, *last], db=db)
         self.add(key, short, (good, bad + bool(code and not bad), skipped), 'เคส', seconds)
 
     def coverage(self, key, source):
@@ -349,15 +405,16 @@ class Book:
         seconds = [self.steps[k][1] for k in names]
         report.line(ax, range(len(names)), seconds, report.BLUE)
         report.point_labels(ax, seconds, str)
-        report.name_ticks(ax, [CHECKS[k] for k in names])
+        report.name_ticks(ax, [self.labels[k] for k in names])
         report.tidy(ax)
         ax.set(ylabel='วินาที', ylim=(0, max(*seconds, 1) * 1.18))
         report.save(fig, folder, '1-seconds.png')
         found = [f'ผ่าน {good} จาก {len(names)} รายการ']
         for k in names:
             if self.steps[k][0]:
-                found.append(f'{CHECKS[k]} ไม่ผ่าน' + (self.untracked_only() if k == 'format-check' else ''))
-        self.write('static', 'รายงานการตรวจโค้ด การ build และฐานข้อมูล', (
+                found.append(f'{self.labels[k]} ไม่ผ่าน' + (self.untracked_only() if k == 'format-check' else ''))
+        self.write('static', 'รายงานการตรวจฐานข้อมูล' if self.online else 'รายงานการตรวจโค้ด การ build และฐานข้อมูล', (
+            'ตรวจว่าต่อฐานข้อมูลได้ และโครงสร้างตรงกับโค้ด (อ่านอย่างเดียว)' if self.online else
             'ตรวจคุณภาพโค้ด และตรวจว่า build กับสร้างฐานข้อมูลจากศูนย์ได้', 'ทุกคำสั่งต้องจบโดยไม่มีข้อผิดพลาด',
             'รันคำสั่งเดียวกับ CI แล้วดูรหัสจบของแต่ละคำสั่ง', 'ไม่ได้ทดสอบการทำงานของหน้าจอหรือ API'),
             (good, len(names) - good), 'รายการ', found, [
@@ -365,11 +422,11 @@ class Book:
                  'note': 'เส้นช่วยเทียบระหว่างรายการ ไม่ได้แสดงลำดับเวลา',
                  'caption': 'เวลาที่ใช้ตรวจแต่ละรายการ (วินาที)'},
                 {'title': 'ผลของแต่ละรายการ', 'note': 'กดชื่อรายการเพื่อดูข้อความจากคำสั่ง', 'html': ''.join(
-                    details(f'{CHECKS[k]} · {"ผ่าน" if not self.steps[k][0] else f"รหัส {self.steps[k][0]}"}',
+                    details(f'{self.labels[k]} · {"ผ่าน" if not self.steps[k][0] else f"รหัส {self.steps[k][0]}"}',
                             f'<pre>{esc(read_log(self.out, k)[-6000:]) or "(ไม่มีข้อความ)"}</pre>',
                             self.steps[k][0] != 0) for k in names)}],
             db=self.meta['db'] if 'db-migrate' in names else None)
-        self.add('static', 'ตรวจโค้ด build และฐานข้อมูล', (good, len(names) - good, 0), 'รายการ', sum(seconds))
+        self.add('static', 'ตรวจฐานข้อมูล' if self.online else 'ตรวจโค้ด build และฐานข้อมูล', (good, len(names) - good, 0), 'รายการ', sum(seconds))
 
     def untracked_only(self):
         """Prettier ตรวจทุกไฟล์ในเครื่อง: บอกให้ชัดเมื่อไฟล์ที่ผิดไม่ได้อยู่ในโปรเจกต์"""
@@ -446,10 +503,9 @@ class Book:
         self.index[-1].update({'pass': not code and score >= floor, 'text': f'จับได้ {score:.1f}% (เกณฑ์ {floor}%)'})
 
     def journey(self):
-        files = sorted((self.out / 'journey-detail').glob('*.json'))
-        if not files:
+        calls = journey_calls(self.out)
+        if not calls:
             return []
-        calls = [c for f in files for c in json.loads(f.read_text(encoding='utf-8'))]
         folder, kinds = self.out / 'e2e', {}
         folder.mkdir(exist_ok=True)
         for c in calls:
@@ -459,11 +515,7 @@ class Book:
                  409: 'ข้อมูลชนกัน', 422: 'ข้อมูลไม่ผ่านเงื่อนไข'}
         report.chart_pie(report.top_slices([(f'{s} {words.get(s, "")}'.strip(), n) for s, n in kinds.items()]),
                          'คำขอ', folder, '3-status.png')
-        steps = {}
-        for c in calls:
-            times = steps.setdefault(c['step'], [])
-            if c['ms'] >= 0:  # -1 = เบราว์เซอร์ไม่ได้บอกเวลา
-                times.append(c['ms'])
+        steps = step_times(calls)
         middle = {s: perf.percentile(ms, 50) for s, ms in steps.items() if ms}
         fig, ax = plt.subplots(figsize=(9.6, 3.6), layout='constrained')
         report.line(ax, range(1, len(middle) + 1), list(middle.values()), report.BLUE)
@@ -483,6 +535,55 @@ class Book:
              'table': wrap(report.table(['ขั้น', 'คำขอที่จับเวลาได้', 'มัธยฐาน', 'ช้าที่สุด'],
                                         [[s, len(steps[s]), report.fmt(v), report.fmt(max(steps[s]))]
                                          for s, v in middle.items()]))}]
+
+    def compare(self, cases):
+        """online เทียบกับ local ทีละเคสและทีละขั้น · คืน (ข้อค้นพบ, หัวข้อ)"""
+        title, local = 'เทียบกับ local', compare_local.local_of(self.out, 'e2e')
+        if not local:
+            return [], [{'title': title, 'note': 'ยังไม่มีผล local ให้เทียบ: รัน npm run test:report -- --only e2e '
+                                             'หนึ่งครั้ง แล้วรัน online ใหม่'}]
+        folder, meta = self.out / 'e2e', json.loads((local / 'data/meta.json').read_text(encoding='utf-8'))
+        folder.mkdir(exist_ok=True)
+
+        def times(ms, base):
+            return f'{ms / base:.1f} เท่า' if base else '—'
+
+        def result(c):
+            return '—' if not c else {'passed': 'ผ่าน', 'failed': '✕ ไม่ผ่าน'}.get(c['status'], 'ข้าม')
+        before = {c['name']: c for c in playwright_cases(local)}
+        rows = []
+        for c in cases:
+            b = before.get(c['name'])
+            rows.append([c['name'], result(b), result(c), report.fmt(b['ms']) if b else '—',
+                         report.fmt(c['ms']), times(c['ms'], b and b['ms'])])
+        here, there = ({s: perf.percentile(ms, 50) for s, ms in step_times(journey_calls(d)).items() if ms}
+                       for d in (local, self.out))
+        both = [s for s in there if s in here]
+        found = []
+        out = [{'title': title,
+                'note': f'local คือรอบ {report.thai_when(meta["startedAt"])} ที่ {report.commit_of(meta)} · '
+                        'เคสและขั้นเดียวกัน ต่างกันที่ปลายทาง',
+                'html': wrap(report.table(['เคส', 'ผล local', 'ผล online', 'เวลา local', 'เวลา online', 'online / local'],
+                                          rows))}]
+        if both:
+            ratio = perf.percentile([there[s] / max(here[s], 1) for s in both], 50)
+            found = [f'เวลาตอบต่อคำขอของ online เป็น {ratio:.1f} เท่าของ local (มัธยฐานของ {len(both)} ขั้น) '
+                     f'ดูหัวข้อ "{title}"']
+            fig, ax = plt.subplots(figsize=(9.6, 3.8), layout='constrained')
+            xs = range(1, len(both) + 1)
+            report.line(ax, xs, [here[s] for s in both], report.BLUE, 'local')
+            report.line(ax, xs, [there[s] for s in both], report.ORANGE, 'online')
+            ax.set(xlabel='ขั้นที่ (เรียงตามลำดับการใช้งาน ชื่อขั้นอยู่ในตาราง)', ylabel='มัธยฐาน (ms)', ylim=(0, None))
+            ax.set_xticks(xs)
+            ax.legend(loc='upper left', bbox_to_anchor=(0, 1.14), ncols=2)
+            report.tidy(ax)
+            report.save(fig, folder, '5-compare.png')
+            out[0].update({'img': '5-compare.png', 'caption': 'มัธยฐานของเวลาตอบต่อคำขอในแต่ละขั้น local เทียบกับ online',
+                           'tableCaption': 'มัธยฐานของแต่ละขั้น local เทียบกับ online',
+                           'table': wrap(report.table(['ขั้น', 'local', 'online', 'online / local'],
+                                                      [[s, report.fmt(here[s]), report.fmt(there[s]),
+                                                        times(there[s], here[s])] for s in both]))})
+        return found, out
 
     def rebuild_speed(self, key):
         """รายงานความเร็วสร้างด้วยสคริปต์ของตัวเอง แล้วเติมลิงก์กลับ"""
@@ -518,6 +619,80 @@ class Book:
             if code:  # รวมเหตุอื่นที่ไม่ใช่เกณฑ์เวลา เช่น N+1 หรือขั้นที่ล้ม
                 self.index[-1]['pass'] = False
 
+    def against_local(self):
+        """หน้าแรกของ online: อะไรเสีย ที่ไหน เพราะอะไร · คืน (ข้อค้นพบ, หัวข้อ, ผล local ต่อรายงาน)"""
+        ping = read_log(self.out, 'db-connect')
+        found = re.search(r'"rttMs":\s*([\d.]+)', ping)
+        rtt = float(found[1]) if found else None
+        broken, timed, suites = compare_local.diagnose(self.out, compare_local.KEYS, self.labels, PATHS, rtt)
+        names = {'e2e': 'E2E', **{k: 'ตรวจฐานข้อมูล' for k in ONLINE_GROUPS['db']},
+                 **{k: short for k, (short, _) in SPEED.items()}}
+        words = {True: '✓ ผ่าน', False: '✕ ไม่ผ่าน', None: '—'}
+
+        def row(b):
+            page = 'static' if b['key'] in ONLINE_GROUPS['db'] else b['key']
+            why = '<br>'.join(esc(x) for x in (b['verdict'], *b['reasons']))
+            return (f'<tr><td><a href="{page}/report.html">{esc(names[b["key"]])}</a><br>{esc(b["name"])}</td>'
+                    f'<td>{esc(b["where"])}</td>'
+                    + ''.join(f'<td{" class=bad" if x is False else ""}>{words[x]}</td>' for x in (b['local'], b['ok']))
+                    + f'<td>{why}</td></tr>')
+        now = [b for b in broken if b['ok'] is False]
+        only = [b for b in now if b['local']]
+        both = [b for b in now if b['local'] is False]
+        findings = [f'เสียเฉพาะ online {len(only)} รายการ · เสียทั้งสองที่ {len(both)} · '
+                    f'ไม่มีผล local ให้เทียบ {len(now) - len(only) - len(both)}'
+                    if now else 'ไม่มีรายการที่เสียใน online']
+        if rtt:
+            findings.append(f'ไป–กลับฐานข้อมูล {rtt:.0f} ms ต่อหนึ่ง query (มัธยฐาน 15 ครั้ง)')
+        old = {k: v['when'] for k, v in suites.items() if v['when']}
+        if any(m['commit'] != self.meta['commit'] or m['dirty'] or self.meta['dirty'] for m in old.values()):
+            findings.append('โค้ดของรอบ local ที่ใช้เทียบอาจไม่ตรงกับรอบนี้ ผลที่ต่างกันอาจมาจากโค้ด: ' + ' · '.join(
+                dict.fromkeys(report.commit_of(m) for m in old.values())))
+        missing = [names[k] for k in suites if k != 'db-connect' and k not in old]
+        if missing:
+            findings.append('ยังไม่มีผล local ของ: ' + ', '.join(dict.fromkeys(missing)) + ' (รัน npm run test:report)')
+        diagnosis = {'title': 'อะไรเสีย ที่ไหน เพราะอะไร',
+                     'note': 'รายการเดียวกันรันสองที่ ต่างกันแค่ปลายทาง: เสียทั้งสองที่คือโค้ดหรือเกณฑ์ '
+                             'เสียเฉพาะ online คือฐานข้อมูล เครือข่าย หรือการตั้งค่า'}
+        if broken:
+            diagnosis['html'] = ('<div class="scroll wrap why"><table><tr><th>อะไรเสีย</th><th>ที่ไหน</th><th>local</th>'
+                                 '<th>online</th><th>เพราะอะไร</th></tr>' + ''.join(map(row, broken)) + '</table></div>')
+        else:
+            diagnosis['note'] = 'ทุกรายการผ่านทั้ง local และ online'
+        sections = [diagnosis]
+        if timed:
+            panels = []
+            for key in dict.fromkeys(t['key'] for t in timed):
+                part = [t for t in timed if t['key'] == key]
+                xs = range(1, len(part) + 1)
+                panels.append((names[key], [(side, color, xs, [t[side] / t['limit'] * 100 for t in part])
+                                            for side, color in (('local', report.BLUE), ('online', report.ORANGE))]))
+            report.chart_panels(panels, self.out / 'data', 'speed.png', 'ลำดับรายการ (ชื่ออยู่ในตาราง)',
+                                'p95 คิดเป็น % ของเกณฑ์', cols=min(2, len(panels)))
+            count, table = {}, []
+            for t in timed:
+                count[t['key']] = count.get(t['key'], 0) + 1
+                table.append([f'{names[t["key"]]} {count[t["key"]]}. {t["name"]}', report.fmt(t['local']),
+                              report.fmt(t['online']), f'{t["online"] / t["local"]:.1f} เท่า',
+                              f'< {report.fmt(t["limit"])}', report.verdict(t['ok'])])
+            sections.append({
+                'title': 'ความเร็ว local เทียบกับ online', 'img': 'data/speed.png',
+                'note': 'เกิน 100% คือไม่ผ่านเกณฑ์ · แกนตั้งของแต่ละช่องไม่เท่ากัน',
+                'caption': 'p95 ของทุกรายการที่วัดทั้งสองที่', 'tableCaption': 'p95 ของแต่ละรายการ local เทียบกับ online',
+                'table': wrap(report.table(['รายการ', 'local', 'online', 'online / local', 'เกณฑ์', 'ผล online'], table))})
+        here, there = {}, {}
+        for key, v in suites.items():
+            page = 'static' if key in ONLINE_GROUPS['db'] else key
+            here.setdefault(page, []).extend(v['local'])
+            there.setdefault(page, []).extend(v['online'])
+
+        def score(oks):
+            return f'ผ่าน {oks.count(True)} จาก {len(oks)} รายการ' if oks else '—'
+        # นับรวมรายการที่รันไม่สำเร็จและ N+1 ซึ่งเลขของรายงานแต่ละชุดไม่ได้นับ
+        for r in self.index:
+            r['text'] = score(there.get(r['key'], []))
+        return findings, sections, {k: score(v) for k, v in here.items()}
+
     def contents(self):
         rows, suites = self.index, len(self.index)
         good = sum(r['pass'] for r in rows)
@@ -537,10 +712,13 @@ class Book:
         def text(r):
             a, b, c = r['counts']
             return r.get('text') or (f'ผ่าน {a:,} จาก {a + b + c:,} {r["unit"]}' + (f' · ข้าม {c}' if c else ''))
-        listing = '<table><tr><th>รายงาน</th><th>ผล</th><th>สถานะ</th></tr>' + ''.join(
-            f'<tr><td><a href="{r["link"]}">{esc(r["title"])}</a></td><td>{esc(text(r))}</td>'
+        found, compared, beside = self.against_local() if self.online else ([], [], {})
+        listing = ('<table><tr><th>รายงาน</th>' + ('<th>local (รายการเดียวกัน)</th>' if self.online else '')
+                   + '<th>ผล</th><th>สถานะ</th></tr>') + ''.join(
+            f'<tr><td><a href="{r["link"]}">{esc(r["title"])}</a></td>'
+            + (f'<td>{beside.get(r["key"], "—")}</td>' if self.online else '') + f'<td>{esc(text(r))}</td>'
             f'<td{"" if r["pass"] else " class=bad"}>{report.verdict(r["pass"])}</td></tr>' for r in rows) + '</table>'
-        sections = [{'title': 'รายงานแต่ละชุด', 'note': 'กดชื่อเพื่อเปิดรายงาน', 'html': listing}]
+        sections = [*compared, {'title': 'รายงานแต่ละชุด', 'note': 'กดชื่อเพื่อเปิดรายงาน', 'html': listing}]
         if cases:
             sections.append({'title': 'จำนวนเคสของแต่ละชุด', 'img': 'data/cases.png',
                              'caption': f'เคสทดสอบความถูกต้อง รวม {sum(n for _, n in cases):,} เคส'})
@@ -548,17 +726,25 @@ class Book:
                          'note': 'เส้นช่วยเทียบระหว่างชุด ไม่ได้แสดงลำดับเวลา',
                          'caption': 'เวลาที่ใช้รันแต่ละชุด (นาที)'})
         report.write_formal({
-            'title': 'รายงานผลการทดสอบระบบทั้งหมด',
+            'title': 'รายงานผลการทดสอบระบบผ่านอินเทอร์เน็ต' if self.online else 'รายงานผลการทดสอบระบบทั้งหมด',
             'facts': report.facts(
-                self.meta, 'รวมผลทดสอบทุกชุดของระบบ ทั้งความถูกต้องและความเร็ว',
-                'ทุกเคสต้องผ่าน และความเร็วต้องเป็นไปตาม NFR-01 ถึง NFR-03',
-                'รันด้วยสคริปต์ทดสอบของโปรเจกต์ (npm run test:report)',
-                ['ทุกอย่างรันในเครื่องเดียว ไม่รวมเวลาส่งข้อมูลผ่านอินเทอร์เน็ต',
+                self.meta, *(('ตรวจว่าระบบทำงานถูกต้องและเร็วพอเมื่อฐานข้อมูลหรือเว็บอยู่บนอินเทอร์เน็ต และหาว่าอะไรต่างจาก local',
+                              'ทุกเคสต้องผ่าน และความเร็วต้องเป็นไปตาม NFR-01 ถึง NFR-03')
+                             if self.online else
+                             ('รวมผลทดสอบทุกชุดของระบบ ทั้งความถูกต้องและความเร็ว',
+                              'ทุกเคสต้องผ่าน และความเร็วต้องเป็นไปตาม NFR-01 ถึง NFR-03')),
+                'รันด้วยสคริปต์ทดสอบของโปรเจกต์ '
+                f'({"npm run test:online" if self.online else "npm run test:report"})',
+                ['เบราว์เซอร์อยู่ในเครื่องนี้ เวลาที่ได้จึงขึ้นกับอินเทอร์เน็ตขณะรัน' if self.online else
+                 'ทุกอย่างรันในเครื่องเดียว ไม่รวมเวลาส่งข้อมูลผ่านอินเทอร์เน็ต',
+                 *(['ชุดความเร็วและหน้าเว็บรันเซิร์ฟเวอร์ในเครื่องนี้ มีแค่ฐานข้อมูลที่อยู่ไกล',
+                    'ไม่รันชุดฐานข้อมูลและสิทธิ์ (db-tests) เพราะเขียนลงข้อมูลตั้งต้นของฐานที่ใช้ร่วมกัน']
+                   if self.online and not self.meta.get('site') else []),
                  *([] if self.meta.get('allBrowsers') else
                    ['E2E ใช้ Google Chrome เท่านั้น ยังไม่รวม Firefox, WebKit และขนาดมือถือ'])],
                 self.owner, self.reviewer),
             'summary': report.verdict_slices(good, suites - good), 'unit': 'ชุด',
-            'findings': [f'ผ่าน {good} จาก {suites} ชุด']
+            'findings': [f'ผ่าน {good} จาก {suites} ชุด', *found]
                         + [f'{r["title"]} มีรายการที่ไม่ผ่าน: {text(r)}' for r in rows if not r['pass']],
         }, sections, self.out, 'index.html')
 
@@ -581,14 +767,16 @@ def build(out, owner, reviewer):
                    'Vitest เรียก API กับ Postgres ที่สร้างใหม่และรัน migration ครบ',
                    'ไม่ได้ผ่านหน้าเว็บ และใช้ Postgres ในเครื่อง ไม่ใช่ Supabase'), db=db)
     e2e = playwright_cases(out)
+    notes, last = book.compare(e2e) if book.online and e2e else ([], [])
     book.cases('e2e', 'E2E ผ่านเบราว์เซอร์', 'รายงานการทดสอบทั้งระบบผ่านเบราว์เซอร์', e2e, (
-        'ตรวจว่าผู้ใช้ทำงานได้ตั้งแต่ต้นจนจบ รวมการเข้าถึงสำหรับผู้พิการ (accessibility)', 'ทุกเคสต้องผ่าน',
+        'ตรวจว่าผู้ใช้ทำงานได้ตั้งแต่ต้นจนจบ' + (' เมื่อฐานข้อมูลหรือเว็บอยู่บนอินเทอร์เน็ต' if book.online else
+                                              ' รวมการเข้าถึงสำหรับผู้พิการ (accessibility)'), 'ทุกเคสต้องผ่าน',
         'Playwright เปิดหน้าเว็บที่ build สำหรับใช้งานจริง กับเซิร์ฟเวอร์และฐานข้อมูลจริง',
         ['ไม่ได้เข้าสู่ระบบผ่าน Google จริง',
          *([] if book.meta.get('allBrowsers') else ['ยังไม่รวม Firefox, WebKit และขนาดมือถือ'])], 'Google Chrome'),
         [*book.journey(), {'title': 'รายละเอียดเพิ่มเติม',
                            'html': '<p><a href="../e2e-detail/index.html">หน้าของ Playwright (ขั้นตอนของแต่ละเคส)</a></p>'}]
-        if e2e else (), db=db)
+        if e2e else (), db=db, last=last, notes=notes)
     book.mutation()
     book.speed()
     if not book.index:
@@ -600,20 +788,62 @@ def build(out, owner, reviewer):
     return all(r['pass'] for r in book.index)
 
 
+def pick_groups(ap, args, known):
+    only, skip = (set(filter(None, (v or '').split(','))) for v in (args.only, args.skip))
+    if (only | skip) - set(known):
+        ap.error('ไม่รู้จักชุด ' + ', '.join(sorted((only | skip) - set(known))) + ' · มี: ' + ', '.join(known))
+    return [g for g in known if (not only or g in only) and g not in skip]
+
+
+def clean_online():
+    """ข้อมูลทดสอบที่ค้างของทุกชุดที่เขียนลงฐานข้อมูลจริง"""
+    env = {**os.environ, 'DATABASE_URL': perf.env_database_url()}
+    codes = [subprocess.run([perf.tool(tool), *args], cwd=ROOT, env=env).returncode for tool, *args in (
+        ('node', RUN_ONLINE, '--clean'), ('npx', 'tsx', FLOW_DB, 'clean', 'all'),
+        ('npx', 'tsx', 'test/performance/data/seed-perf.ts', 'down'))]
+    return max(codes)
+
+
+def run_online(ap, args):
+    options = [x for name in ('url', 'api') if getattr(args, name) for x in (f'--{name}', getattr(args, name))]
+    if args.clean:
+        return clean_online()
+    if args.read_only:
+        return subprocess.run([perf.tool('node'), RUN_ONLINE, *options, '--read-only'], cwd=ROOT).returncode
+    # ชุดความเร็วเปิดเซิร์ฟเวอร์ของตัวเอง จึงวัดเว็บที่ deploy แล้วไม่ได้
+    groups = pick_groups(ap, args, [g for g in ONLINE_GROUPS if not (args.url and g == 'perf')])
+    started = datetime.now()
+    host = re.search(r'@([^:/?]+)', perf.env_database_url())[1]
+    out = ROOT / 'reports' / f'online-{started:%Y-%m-%d_%H%M%S}'
+    runner = Runner(out)
+    meta = {**perf.run_facts(started, 'env'), 'online': True, 'site': args.url,
+            'db': f'Supabase ({host})' if 'supabase' in host else f'DATABASE_URL ({host})'}
+    (out / 'data/meta.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    compare_local.copy_local(ROOT / 'reports', out, [k for g in groups for k in ONLINE_GROUPS[g]])
+    runner.online(groups, options)
+    return 0 if build(out, args.owner, args.reviewer) else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description='รันการทดสอบทุกชุดแล้วสร้างรายงาน')
     ap.add_argument('--only', metavar='ชุด', help='เฉพาะชุดเหล่านี้ คั่นด้วยจุลภาค: ' + ', '.join(GROUPS))
     ap.add_argument('--skip', metavar='ชุด', default='', help='ข้ามชุดเหล่านี้')
+    ap.add_argument('--online', action='store_true', help='กับ Supabase หรือเว็บที่ deploy แล้ว เทียบกับ local (ชุด: db, e2e, perf)')
+    ap.add_argument('--url', help='กับ --online: เว็บที่ deploy แล้ว')
+    ap.add_argument('--api', help='กับ --url: origin ของ API เมื่ออยู่คนละโดเมนกับหน้าเว็บ')
+    ap.add_argument('--read-only', action='store_true', help='กับ --url: ตรวจโดยไม่เขียนข้อมูล ไม่มีรายงาน')
+    ap.add_argument('--clean', action='store_true', help='กับ --online: ลบข้อมูลทดสอบที่ค้าง แล้วจบ')
     ap.add_argument('--from', dest='source', type=Path, metavar='โฟลเดอร์',
                     help='สร้างรายงานใหม่จากผลเดิม ไม่ต้องรัน')
     report.add_name_args(ap)
     args = ap.parse_args()
     if args.source:
         return 0 if build(args.source.resolve(), args.owner, args.reviewer) else 1
-    only, skip = (set(filter(None, (v or '').split(','))) for v in (args.only, args.skip))
-    if (only | skip) - set(GROUPS):
-        ap.error('ไม่รู้จักชุด ' + ', '.join(sorted((only | skip) - set(GROUPS))))
-    groups = [g for g in GROUPS if (not only or g in only) and g not in skip]
+    if args.online:
+        return run_online(ap, args)
+    if args.url or args.api or args.read_only or args.clean:
+        ap.error('--url --api --read-only --clean ใช้กับ --online')
+    groups = pick_groups(ap, args, GROUPS)
 
     started = datetime.now()
     out = ROOT / 'reports' / f'all-{started:%Y-%m-%d_%H%M%S}'

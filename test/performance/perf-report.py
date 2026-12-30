@@ -205,6 +205,8 @@ def verdict(ok):
 
 
 def commit_of(m):
+    if m.get('site'):  # เว็บไม่ได้บอกว่าตัวเองเป็น commit ไหน
+        return f'เว็บที่ {m["site"]} (ไม่ทราบ commit) · ชุดทดสอบจาก commit {m["commit"]}'
     return f'commit {m["commit"]}' + (' + แก้ไขที่ยังไม่ commit' if m['dirty'] else '')
 
 
@@ -286,7 +288,7 @@ details{{border-bottom:1px solid {GRID}}}summary{{cursor:pointer;padding:8px 0;f
 table{{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}}
 th,td{{text-align:left;padding:7px 10px;border-bottom:1px solid {GRID};vertical-align:top}}
 th{{font-weight:600}}.scroll th,.scroll td{{white-space:nowrap}}.scroll tr:first-child th{{border-bottom:1px solid {INK}}}
-.wrap th,.wrap td{{white-space:normal;overflow-wrap:anywhere}}.wrap td+td{{white-space:nowrap}}
+.wrap th,.wrap td{{white-space:normal;overflow-wrap:anywhere}}.wrap td+td{{white-space:nowrap}}.why td+td{{white-space:normal}}.why :nth-child(3),.why :nth-child(4){{white-space:nowrap}}
 .facts{{margin-top:20px;font-size:15px}}.facts th{{width:190px}}.bad{{color:#b32425;font-weight:600}}
 pre{{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;background:#f6f6f6;padding:12px;
 max-height:420px;overflow:auto;margin:4px 0 12px}}

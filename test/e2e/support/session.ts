@@ -2,7 +2,10 @@ import { createHash, createHmac, randomUUID } from "node:crypto"
 import { PrismaClient } from "@prisma/client"
 import type { Page } from "@playwright/test"
 
-export const API = `http://localhost:${process.env.E2E_SERVER_PORT ?? "3001"}/api/v1`
+const LOCAL_SERVER = `http://localhost:${process.env.E2E_SERVER_PORT ?? "3001"}`
+export const API = `${process.env.E2E_API_ORIGIN ?? LOCAL_SERVER}/api/v1`
+/** Set by run-online.mjs: a real database, and maybe a deployed site, at the other end. */
+export const ONLINE = process.env.E2E_ONLINE === "1"
 
 export const prisma = new PrismaClient()
 

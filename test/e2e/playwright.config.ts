@@ -16,6 +16,9 @@ const CLIENT_PORT = process.env.E2E_CLIENT_PORT ?? "5173"
 const CLIENT_DIST = process.env.E2E_CLIENT_DIST ?? "dist"
 const SERVER = `http://localhost:${SERVER_PORT}`
 const CLIENT = `http://localhost:${CLIENT_PORT}`
+// Both set by run-online.mjs. SITE: a deployed site is tested, so nothing is started here.
+const SITE = process.env.E2E_SITE_URL
+const ONLINE = process.env.E2E_ONLINE === "1"
 const CI = Boolean(process.env.CI)
 // The other browsers run browser.spec.ts alone: sign-in, routing, cookies and tabs are
 // where browsers differ. Set E2E_ALL_BROWSERS=1 (CI does) and install them first.
@@ -40,11 +43,13 @@ export default defineConfig({
   retries: 0,
   // The tests share one database and one seeded admin.
   workers: 1,
+  // Every query crosses the internet: slow is not wrong here (npm run perf:flow measures it).
+  expect: { timeout: ONLINE ? 30_000 : 5_000 },
   reporter: CI
     ? [["github"], ["html", { outputFolder: "playwright-report", open: "never" }]]
     : "list",
   use: {
-    baseURL: CLIENT,
+    baseURL: SITE ?? CLIENT,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -56,25 +61,27 @@ export default defineConfig({
       use: { ...devices[device] },
     })),
   ],
-  webServer: [
-    {
-      command: "node app/server/dist/index.js",
-      cwd: "../..",
-      url: `${SERVER}/api/v1/health`,
-      // "test", not "production": production refuses a DATABASE_URL without
-      // sslmode and a CORS_ORIGIN that isn't https (env.schema.ts), and the CI
-      // Postgres and localhost have neither. The code under test is still the
-      // compiled dist/.
-      env: { ...inherited, NODE_ENV: "test", PORT: SERVER_PORT },
-      reuseExistingServer: !CI,
-      timeout: 60_000,
-    },
-    {
-      command: `npm run preview -w app/client -- --port ${CLIENT_PORT} --strictPort --outDir ${CLIENT_DIST}`,
-      cwd: "../..",
-      url: CLIENT,
-      reuseExistingServer: !CI,
-      timeout: 60_000,
-    },
-  ],
+  webServer: SITE
+    ? undefined
+    : [
+        {
+          command: "node app/server/dist/index.js",
+          cwd: "../..",
+          url: `${SERVER}/api/v1/health`,
+          // "test", not "production": production refuses a DATABASE_URL without
+          // sslmode and a CORS_ORIGIN that isn't https (env.schema.ts), and the CI
+          // Postgres and localhost have neither. The code under test is still the
+          // compiled dist/.
+          env: { ...inherited, NODE_ENV: "test", PORT: SERVER_PORT },
+          reuseExistingServer: !CI,
+          timeout: 60_000,
+        },
+        {
+          command: `npm run preview -w app/client -- --port ${CLIENT_PORT} --strictPort --outDir ${CLIENT_DIST}`,
+          cwd: "../..",
+          url: CLIENT,
+          reuseExistingServer: !CI,
+          timeout: 60_000,
+        },
+      ],
 })

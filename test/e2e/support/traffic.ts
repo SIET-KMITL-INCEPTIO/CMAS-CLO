@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import type { Page, Response } from "@playwright/test"
-import { API } from "./session"
+import { API, ONLINE } from "./session"
 
 type Call = {
   step: string
@@ -13,7 +13,8 @@ type Call = {
   response: unknown
 }
 
-const OUT = path.resolve(__dirname, "../../../reports/journey")
+// test-report.py --online keeps every run in a folder of its own.
+const OUT = process.env.E2E_TRAFFIC_DIR ?? path.resolve(__dirname, "../../../reports/journey")
 const SECRET = /token|deviceCode|userCode/i
 
 /** Tokens never reach the report, and a long list is cut to its first items. */
@@ -40,6 +41,8 @@ const parse = (text: string): unknown => {
 }
 
 async function bodyOf(res: Response) {
+  // Real people's names and addresses, when the database is a real one.
+  if (ONLINE && /\/users(\?|$)/.test(res.url()) && res.request().method() === "GET") return "[ซ่อน]"
   const type = res.headers()["content-type"] ?? ""
   if (!type.includes("json")) return `[ไฟล์ ${type.split(";")[0]}]`
   return tidy(parse(await res.text().catch(() => "")))
