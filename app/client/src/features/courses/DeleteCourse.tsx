@@ -3,9 +3,11 @@
  * (GET /impact, FR-26), then a phrase typed by hand before the button wakes
  * up (J3). The server deletes only with ?confirm=true.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
+import { failureOf } from "../../components/page/failureOf.ts"
+import { PageState } from "../../components/page/PageState.tsx"
 import { TONE } from "../../components/ui/tone.ts"
 import type { Course, CourseImpact } from "./course.types.ts"
 import { deletePhrase } from "./courseView.ts"
@@ -32,7 +34,10 @@ export function DeleteCourse({
   onDeleted: (c: Course) => void
 }) {
   const impact = useCourseImpact(course.id)
+  const failure = failureOf(impact)
   const remove = useDeleteCourse()
+  // isPending arrives a render late: a double Enter gets past it.
+  const removing = useRef(false)
   const [typed, setTyped] = useState("")
   const phrase = deletePhrase(course)
   // The reader sees what goes before the button wakes up.
@@ -40,13 +45,17 @@ export function DeleteCourse({
   const any = impact.data ? ROWS.some(([k]) => impact.data[k] > 0) : false
 
   const go = () => {
-    if (!ok || remove.isPending) return
+    if (!ok || removing.current) return
+    removing.current = true
     remove.mutate(course.id, {
       onSuccess: () => {
         toast.success("ลบรายวิชาแล้ว")
         onDeleted(course)
       },
-      onError: (err) => toast.error(err.message),
+      onError: (err) => {
+        removing.current = false
+        toast.error(err.message)
+      },
     })
   }
 
@@ -96,6 +105,10 @@ export function DeleteCourse({
             ))}
           </tbody>
         </table>
+      ) : failure ? (
+        <PageState {...failure} what="ข้อมูลที่ผูกอยู่">
+          {null}
+        </PageState>
       ) : null}
       <form
         className="hair-t mt-5 pt-4"

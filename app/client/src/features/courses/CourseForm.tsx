@@ -5,7 +5,7 @@
  *
  * ADMIN does no teaching work (D-1): editing, they see only the staff list.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Field } from "../../components/ui/Badges.tsx"
 import { Icon } from "../../components/Icon.tsx"
@@ -46,6 +46,9 @@ const blank = (term: { semester: number; year: number }): Draft => ({
 })
 
 const NUMERIC = ["credits", "lectureHours", "practiceHours", "selfStudyHours"] as const
+
+/** The server's words for a taken code + term + Sec (DUPLICATE_COURSE); its other 409s are not about Sec. */
+const DUPLICATE_COURSE = /^รหัสวิชานี้มีอยู่แล้ว/
 
 /** Checks the browser can make before the server does it again (U5: the error sits under its field). */
 function check(d: Draft) {
@@ -112,6 +115,8 @@ export function CourseForm({
   const create = useCreateCourse()
   const save = useSaveCourse()
   const busy = create.isPending || save.isPending
+  // isPending arrives a render late: a double Enter gets past it.
+  const saving = useRef(false)
 
   const set = (k: keyof Draft) => (e: { target: { value: string } }) => {
     setD((x) => ({ ...x, [k]: e.target.value }))
@@ -137,7 +142,14 @@ export function CourseForm({
   )
 
   const fail = (err: unknown) => {
-    if (err instanceof ApiError && err.status === 409) {
+    saving.current = false
+    // Under Sec only when it is about Sec and the box is there: ADMIN editing has none.
+    if (
+      settings &&
+      err instanceof ApiError &&
+      err.status === 409 &&
+      DUPLICATE_COURSE.test(err.message)
+    ) {
       setErrors((x) => ({ ...x, section: err.message }))
       return
     }
@@ -145,10 +157,12 @@ export function CourseForm({
   }
 
   const submit = () => {
+    if (saving.current) return
     setFormError(null)
     const e = settings ? check(d) : {}
     setErrors(e)
     if (Object.keys(e).length) return
+    saving.current = true
     if (!course) {
       create.mutate(
         { ...toInput(d), instructors: staff.map((s) => ({ userId: s.userId })) },
@@ -295,6 +309,10 @@ export function CourseForm({
               className="inp !pl-9"
               value={q}
               onChange={(e) => setQ(e.target.value)}
+              // Enter here means "search", not "save the course without this person".
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault()
+              }}
               autoComplete="off"
               placeholder="ค้นหาผู้สอนด้วยชื่อหรืออีเมล เพื่อเพิ่ม"
               aria-label="ค้นหาผู้สอน"
