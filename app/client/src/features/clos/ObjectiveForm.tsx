@@ -3,7 +3,7 @@
  * (empty, with what is left as the placeholder — U3), text. An objective stays
  * under the CLO it was made in: the API does not move one between CLOs.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Field } from "../../components/ui/Badges.tsx"
@@ -37,8 +37,11 @@ export function ObjectiveForm({
   const [description, setDescription] = useState(objective?.description ?? "")
   const [errors, setErrors] = useState<Errors>({})
   const save = useSaveObjective()
+  // isPending arrives a render late: a double Enter gets past it.
+  const saving = useRef(false)
 
   const submit = () => {
+    if (saving.current) return
     const e: Errors = {}
     const num = Number(number)
     const w = Number(weight)
@@ -51,23 +54,32 @@ export function ObjectiveForm({
       e.weight = "น้ำหนักใน CLO ต้องมากกว่า 0 และไม่เกิน 100"
     setErrors(e)
     if (Object.keys(e).length) return
-    save.mutate(
-      {
-        objectiveId: objective?.id ?? null,
-        cloId,
-        body: { number: num, weight: w, description: description.trim() },
-      },
-      {
-        onSuccess: () => {
-          toast.success(objective ? "บันทึกจุดประสงค์แล้ว" : "เพิ่มจุดประสงค์แล้ว")
-          onClose()
+    saving.current = true
+    let shown = false
+    // These two run only while the form is up; the answer is told even after it was dismissed.
+    save
+      .mutateAsync(
+        {
+          objectiveId: objective?.id ?? null,
+          cloId,
+          body: { number: num, weight: w, description: description.trim() },
         },
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) setErrors({ number: err.message })
-          else toast.error(err.message)
+        {
+          onSuccess: onClose,
+          onError: (err) => {
+            saving.current = false
+            if (!(err instanceof ApiError && err.status === 409)) return
+            shown = true
+            setErrors({ number: err.message })
+          },
         },
-      },
-    )
+      )
+      .then(
+        () => toast.success(objective ? "บันทึกจุดประสงค์แล้ว" : "เพิ่มจุดประสงค์แล้ว"),
+        (err: Error) => {
+          if (!shown) toast.error(err.message)
+        },
+      )
   }
 
   return (

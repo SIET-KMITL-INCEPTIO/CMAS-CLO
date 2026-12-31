@@ -36,6 +36,7 @@ export function ImportExcel({
   onClose: () => void
 }) {
   const copy = COPY[kind]
+  const unit = kind === "roster" ? "คน" : "แถว"
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [done, setDone] = useState<{ ok: number; failed: number; uploadLogId?: string } | null>(
@@ -47,32 +48,47 @@ export function ImportExcel({
   const check = useImportPreview(kind, courseId)
   const preview = check.data
   const committing = commitRoster.isPending || commitScores.isPending
+  // isPending arrives a render late: a double click gets past it, and the preview works only once.
+  const sending = useRef(false)
 
   const commit = () => {
-    if (!preview) return
-    const finish = (r: unknown) => {
+    if (!preview || sending.current) return
+    sending.current = true
+    const result = (r: unknown) => {
       const x = (r ?? {}) as {
         recordsOk?: number
         recordsFail?: number
         uploadLogId?: string
         written?: number
       }
-      setDone({
+      return {
         ok: x.recordsOk ?? x.written ?? preview.summary.ok,
         failed: x.recordsFail ?? preview.summary.failed,
         uploadLogId: x.uploadLogId,
-      })
+      }
     }
+    let shown = false
+    // These two run only while the dialog is up; the answer is told even after it was dismissed.
     const opts = {
-      onSuccess: finish,
+      onSuccess: (r: unknown) => {
+        shown = true
+        setDone(result(r))
+      },
       onError: (err: Error) => {
-        toast.error(err.message)
+        sending.current = false
         // The course moved after the check and the preview is used up: check the file again.
         if (err instanceof ApiError && err.status === 409 && file) check.mutate(file)
       },
     }
-    if (kind === "roster") commitRoster.mutate(preview.previewToken, opts)
-    else commitScores.mutate(preview.previewToken, opts)
+    const write = kind === "roster" ? commitRoster : commitScores
+    write.mutateAsync(preview.previewToken, opts).then(
+      (r) => {
+        if (shown) return
+        const { ok, failed } = result(r)
+        toast.success(`${copy.okWord} ${ok} ${unit}${failed > 0 ? ` · ไม่ผ่าน ${failed} แถว` : ""}`)
+      },
+      (err: Error) => toast.error(err.message),
+    )
   }
 
   const template = () =>
@@ -109,7 +125,7 @@ export function ImportExcel({
                 disabled={committing || preview.summary.ok === 0}
                 onClick={commit}
               >
-                ยืนยันนำเข้า {preview.summary.ok} {kind === "roster" ? "คน" : "แถว"}
+                ยืนยันนำเข้า {preview.summary.ok} {unit}
               </button>
             )}
           </>
@@ -119,7 +135,7 @@ export function ImportExcel({
       {done ? (
         <div className="space-y-3 text-[14px]">
           <div className="rounded-lg bg-okBg px-4 py-3 text-ok">
-            {copy.okWord} {done.ok} {kind === "roster" ? "คน" : "แถว"}
+            {copy.okWord} {done.ok} {unit}
             {done.failed > 0 && <span className="text-bad"> · ไม่ผ่าน {done.failed} แถว</span>}
           </div>
           {done.failed > 0 && done.uploadLogId && (
@@ -148,7 +164,11 @@ export function ImportExcel({
               accept=".xlsx"
               className="file-btn block text-[14px] text-dim"
               aria-label="เลือกไฟล์ Excel"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null)
+                // Drop a check still running: its answer is about the file before this one.
+                check.reset()
+              }}
             />
             <div className="mt-1 text-[13px] text-dim">
               ไฟล์ .xlsx ขนาดไม่เกิน 10 MB · ยังไม่บันทึกอะไรจนกว่าจะยืนยัน

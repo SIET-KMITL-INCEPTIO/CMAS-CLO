@@ -4,7 +4,7 @@
  * the raw scores instead, and every CLO figure would move with it. The grade
  * the scores give stays visible; "ยกเลิกการปรับ" goes back to it.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Field } from "../../components/ui/Badges.tsx"
@@ -28,31 +28,41 @@ export function OverrideGrade({
   const override = useOverride()
   const clear = useClearOverride()
   const busy = override.isPending || clear.isPending
+  // isPending arrives a render late: a double click gets past it.
+  const sending = useRef(false)
 
+  /** The options run only while the dialog is up; the answer is told even after it was dismissed. */
+  const send = (
+    call: (opts: { onSuccess: () => void; onError: (err: Error) => void }) => Promise<unknown>,
+    done: string,
+  ) => {
+    if (sending.current) return
+    sending.current = true
+    let shown = false
+    call({
+      onSuccess: onClose,
+      onError: (err) => {
+        sending.current = false
+        shown = true
+        setError(err.message)
+      },
+    }).then(
+      () => toast.success(done),
+      (err: Error) => {
+        if (!shown) toast.error(err.message)
+      },
+    )
+  }
   const save = () => {
     if (!reason.trim()) {
       setError("ต้องใส่เหตุผลการปรับเกรด")
       return
     }
-    override.mutate(
-      { studentId: student.studentId, grade, reason: reason.trim() },
-      {
-        onSuccess: () => {
-          toast.success("บันทึกการปรับเกรดแล้ว")
-          onClose()
-        },
-        onError: (err) => setError(err.message),
-      },
-    )
+    const body = { studentId: student.studentId, grade, reason: reason.trim() }
+    send((opts) => override.mutateAsync(body, opts), "บันทึกการปรับเกรดแล้ว")
   }
   const undo = () =>
-    clear.mutate(student.studentId, {
-      onSuccess: () => {
-        toast.success("ยกเลิกการปรับเกรดแล้ว")
-        onClose()
-      },
-      onError: (err) => setError(err.message),
-    })
+    send((opts) => clear.mutateAsync(student.studentId, opts), "ยกเลิกการปรับเกรดแล้ว")
 
   return (
     <Modal

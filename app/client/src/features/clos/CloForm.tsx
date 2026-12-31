@@ -3,7 +3,7 @@
  * as the placeholder — U3), Bloom/SOLO source, text, Bloom, SOLO. With AUTO,
  * SOLO is locked and follows Bloom as it is chosen (O3).
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Field } from "../../components/ui/Badges.tsx"
@@ -53,6 +53,8 @@ export function CloForm({
   }))
   const [errors, setErrors] = useState<Errors>({})
   const save = useSaveClo(courseId)
+  // isPending arrives a render late: a double Enter gets past it.
+  const saving = useRef(false)
   const auto = d.levelSource === "AUTO"
   // O3 — with AUTO the SOLO box shows what Bloom gives, not what was stored.
   const solo: Solo | "" = auto ? (d.bloomLevel ? BLOOM_TO_SOLO[d.bloomLevel] : "") : d.soloLevel
@@ -80,6 +82,7 @@ export function CloForm({
   }
 
   const submit = () => {
+    if (saving.current) return
     const e = check()
     setErrors(e)
     if (Object.keys(e).length) return
@@ -92,19 +95,28 @@ export function CloForm({
       // AUTO: the server derives SOLO and refuses one sent with it.
       ...(!auto && d.soloLevel ? { soloLevel: d.soloLevel } : {}),
     }
-    save.mutate(
-      { cloId: clo?.id ?? null, body },
-      {
-        onSuccess: () => {
-          toast.success(clo ? "บันทึก CLO แล้ว" : "เพิ่ม CLO แล้ว")
-          onClose()
+    saving.current = true
+    let shown = false
+    // These two run only while the form is up; the answer is told even after it was dismissed.
+    save
+      .mutateAsync(
+        { cloId: clo?.id ?? null, body },
+        {
+          onSuccess: onClose,
+          onError: (err) => {
+            saving.current = false
+            if (!(err instanceof ApiError && err.status === 409)) return
+            shown = true
+            setErrors({ number: err.message })
+          },
         },
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 409) setErrors({ number: err.message })
-          else toast.error(err.message)
+      )
+      .then(
+        () => toast.success(clo ? "บันทึก CLO แล้ว" : "เพิ่ม CLO แล้ว"),
+        (err: Error) => {
+          if (!shown) toast.error(err.message)
         },
-      },
-    )
+      )
   }
 
   const select = (
