@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Cell } from "./activity.types.ts"
-import { cloShare, evenRow, setCloShare, splitCents } from "./criteriaMath.ts"
+import { cloShare, evenRow, setCloShare, splitCents, withCells } from "./criteriaMath.ts"
 
 const objectives = [
   { id: "o11", cloId: "c1", label: "1.1", weight: 40 },
@@ -61,5 +61,41 @@ describe("matrix cells per CLO (Q7)", () => {
     const next = evenRow(all, objectives, "a")
     expect(cloShare(next, objectives, "a", "c1")).toBe(50)
     expect(cloShare(next, objectives, "a", "c2")).toBe(50)
+  })
+})
+
+describe("withCells", () => {
+  it("redoes the row sums and the unlinked lists, and leaves the server's own numbers", () => {
+    const old = {
+      objectives,
+      activities: [
+        { id: "a", name: "A", weight: 50 },
+        { id: "b", name: "B", weight: 50 },
+      ],
+      cells: [{ activityId: "b", objectiveId: "o21", weight: 100 }],
+      meta: {
+        activityWeightSums: { b: 100 },
+        cloWeights: { c2: { computed: 50, planned: 50 } },
+        unlinkedActivityIds: ["a"],
+        unmeasuredObjectiveIds: ["o11", "o12"],
+        objectiveWeightSums: { c1: 100, c2: 100 },
+        totalWeight: 100,
+        isReadyForDashboard: false,
+      },
+    }
+    const cells: Cell[] = [
+      { activityId: "a", objectiveId: "o11", weight: 33.34 },
+      { activityId: "a", objectiveId: "o12", weight: 66.66 },
+    ]
+    expect(withCells(old, cells)).toEqual({
+      ...old,
+      cells,
+      meta: {
+        ...old.meta,
+        activityWeightSums: { a: 100 },
+        unlinkedActivityIds: ["b"],
+        unmeasuredObjectiveIds: ["o21"],
+      },
+    })
   })
 })

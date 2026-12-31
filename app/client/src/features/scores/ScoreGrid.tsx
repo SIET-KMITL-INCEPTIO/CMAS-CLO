@@ -16,6 +16,7 @@ import { ScrollX } from "../../components/page/ScrollX.tsx"
 import {
   blanksOf,
   cellText,
+  isBlock,
   parseCell,
   parsePaste,
   planFill,
@@ -37,7 +38,8 @@ import { CloseActivity } from "./CloseActivity.tsx"
 import { TotalCell } from "./TotalCell.tsx"
 import type { ClassResultRow } from "../dashboard/dashboard.types.ts"
 
-type Batch = { writes: CellWrite[]; source: WriteSource }
+/** `seq` is the order of writing; the answers may come back in another. */
+type Batch = { seq: number; writes: CellWrite[]; source: WriteSource }
 type StudentActions = {
   edit: (s: GridStudent) => void
   withdraw: (s: GridStudent) => void
@@ -64,14 +66,16 @@ function Cell({
   label: string
   max: number
   onCommit: (text: string) => void
-  onPaste: (text: string) => boolean
+  onPaste: (block: string[][]) => void
   onMove: (row: number, col: number) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const text = draft ?? value
   const bad = draft !== null && !parseCell(draft, max).ok
+  // Escape blurs the input before React has dropped the draft, so the blur must be told.
+  const cancelled = useRef(false)
   const commit = () => {
-    if (draft === null) return
+    if (draft === null || cancelled.current) return
     if (!bad && draft.trim() !== value) onCommit(draft)
     else if (bad) toast.error(`${label}: ${(parseCell(draft, max) as { reason: string }).reason}`)
     setDraft(null)
@@ -89,14 +93,20 @@ function Cell({
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onPaste={(e) => {
-        const t = e.clipboardData.getData("text")
+        const block = parsePaste(e.clipboardData.getData("text"))
         // A single value pastes like typing; a block goes through the plan.
-        if (/[\t\n]/.test(t.trim()) && onPaste(t)) e.preventDefault()
+        if (!isBlock(block)) return
+        e.preventDefault()
+        // The block replaces what was half typed here, unless its first cell is blank.
+        if (block[0]?.[0]?.trim()) setDraft(null)
+        onPaste(block)
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           setDraft(null)
+          cancelled.current = true
           e.currentTarget.blur()
+          cancelled.current = false
         } else if (e.key === "Enter" || e.key === "ArrowDown") {
           e.preventDefault()
           commit()
@@ -134,6 +144,8 @@ export function ScoreGrid({
   const put = usePutScores(courseId)
   const reopen = useReopenActivity()
   const [undo, setUndo] = useState<Batch[]>([])
+  const [undoing, setUndoing] = useState(false)
+  const seq = useRef(0)
   const [closing, setClosing] = useState<GridActivity | null>(null)
   const box = useRef<HTMLDivElement>(null)
 
@@ -158,20 +170,16 @@ export function ScoreGrid({
     } else toast.error(err.message)
   }
 
-  const write = (writes: CellWrite[], source: WriteSource, after?: () => void) => {
-    if (!writes.length) return
-    put.mutate(
-      { scores: writes, source },
-      {
-        onSuccess: () => {
-          after?.()
-        },
-        onError: explain,
-      },
+  /** On the promise, not mutate()'s callbacks: those run only for the latest of several writes. */
+  const write = (writes: CellWrite[], source: WriteSource, after: () => void) =>
+    put.mutateAsync({ scores: writes, source }).then(after, explain)
+
+  const commitBatch = (writes: CellWrite[], source: WriteSource) => {
+    const batch: Batch = { seq: ++seq.current, writes, source }
+    void write(writes, source, () =>
+      setUndo((u) => [...u, batch].sort((a, b) => a.seq - b.seq).slice(-20)),
     )
   }
-  const commitBatch = (writes: CellWrite[], source: WriteSource) =>
-    write(writes, source, () => setUndo((u) => [...u.slice(-19), { writes, source }]))
 
   const onCommit = (s: GridStudent, a: GridActivity, text: string) => {
     const p = parseCell(text, a.maxScore)
@@ -182,25 +190,17 @@ export function ScoreGrid({
     )
   }
 
-  const onPaste = (row: number, col: number, text: string) => {
-    const plan = planPaste(students, activities, row, col, parsePaste(text))
+  const onPaste = (row: number, col: number, block: string[][]) => {
+    const plan = planPaste(students, activities, row, col, block)
     if (plan.problems.length) {
       toast.error(
         `วางไม่ได้ — ${plan.problems.slice(0, 3).join(" · ")}${plan.problems.length > 3 ? ` และอีก ${plan.problems.length - 3} ช่อง` : ""}`,
       )
-      return true
+      return
     }
-    if (!plan.writes.length) {
-      toast.message(
-        plan.skipped
-          ? `ข้าม ${plan.skipped} ช่อง (ถอนรายวิชาหรือปิดรับคะแนนแล้ว)`
-          : "ไม่มีช่องที่เปลี่ยน",
-      )
-      return true
-    }
-    commitBatch(plan.writes, "PASTE")
+    if (plan.writes.length) commitBatch(plan.writes, "PASTE")
     if (plan.skipped) toast.message(`ข้าม ${plan.skipped} ช่อง (ถอนรายวิชาหรือปิดรับคะแนนแล้ว)`)
-    return true
+    else if (!plan.writes.length) toast.message("ไม่มีช่องที่เปลี่ยน")
   }
 
   const fill = (a: GridActivity) => {
@@ -211,10 +211,11 @@ export function ScoreGrid({
 
   const undoLast = () => {
     const last = undo[undo.length - 1]
-    if (!last) return
-    write(undoOf(last.writes), last.source === "FILL" ? "FILL_UNDO" : "UNDO", () =>
-      setUndo((u) => u.slice(0, -1)),
-    )
+    if (!last || undoing) return
+    setUndoing(true)
+    void write(undoOf(last.writes), last.source === "FILL" ? "FILL_UNDO" : "UNDO", () =>
+      setUndo((u) => u.filter((b) => b.seq !== last.seq)),
+    ).then(() => setUndoing(false))
   }
 
   const blanksIn = (a: GridActivity) =>
@@ -230,7 +231,7 @@ export function ScoreGrid({
             type="button"
             className="btn"
             onClick={undoLast}
-            disabled={undo.length === 0 || put.isPending}
+            disabled={undo.length === 0 || undoing || put.isPending}
           >
             เลิกทำ{undo.length ? ` (${undo.length})` : ""}
           </button>
@@ -280,10 +281,10 @@ export function ScoreGrid({
                           className="text-dim underline underline-offset-2 hover:text-ink"
                           onClick={() =>
                             a.closedAt
-                              ? reopen.mutate(a.id, {
-                                  onSuccess: () => toast.success(`เปิดรับคะแนน ${a.name} แล้ว`),
-                                  onError: (err) => toast.error(err.message),
-                                })
+                              ? void reopen.mutateAsync(a.id).then(
+                                  () => toast.success(`เปิดรับคะแนน ${a.name} แล้ว`),
+                                  (err: Error) => toast.error(err.message),
+                                )
                               : setClosing(a)
                           }
                         >
@@ -321,7 +322,7 @@ export function ScoreGrid({
                         label={`คะแนน ${s.studentCode} · ${a.name}`}
                         max={a.maxScore}
                         onCommit={(t) => onCommit(s, a, t)}
-                        onPaste={(t) => onPaste(r, c, t)}
+                        onPaste={(block) => onPaste(r, c, block)}
                         onMove={move}
                       />
                     </td>

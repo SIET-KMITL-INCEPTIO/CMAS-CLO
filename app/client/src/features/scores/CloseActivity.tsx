@@ -30,26 +30,32 @@ export function CloseActivity({
   blanks: number
   onClose: () => void
 }) {
-  const [blank, setBlank] = useState<CloseBlank>("LATER")
+  const [choice, setChoice] = useState<CloseBlank>("LATER")
   const [reason, setReason] = useState("")
   const [error, setError] = useState<string | null>(null)
   const close = useCloseActivity()
+  // Blanks filled while the dialog is open leave nothing to decide.
+  const blank = blanks > 0 ? choice : "LATER"
 
   const submit = () => {
     if (blank === "EXCUSED" && !reason.trim()) {
       setError("การยกเว้นต้องมีเหตุผล")
       return
     }
-    close.mutate(
-      { activityId: activity.id, blank, ...(blank === "EXCUSED" ? { reason: reason.trim() } : {}) },
-      {
-        onSuccess: () => {
-          toast.success(`ปิดรับคะแนน ${activity.name} แล้ว`)
-          onClose()
+    // onClose only while the dialog is up; the answer is told even after it was dismissed.
+    close
+      .mutateAsync(
+        {
+          activityId: activity.id,
+          blank,
+          ...(blank === "EXCUSED" ? { reason: reason.trim() } : {}),
         },
-        onError: (err) => toast.error(err.message),
-      },
-    )
+        { onSuccess: onClose },
+      )
+      .then(
+        () => toast.success(`ปิดรับคะแนน ${activity.name} แล้ว`),
+        (err: Error) => toast.error(err.message),
+      )
   }
 
   return (
@@ -85,7 +91,7 @@ export function CloseActivity({
                   name="blank"
                   className="mt-1"
                   checked={blank === c.value}
-                  onChange={() => setBlank(c.value)}
+                  onChange={() => setChoice(c.value)}
                 />
                 <span>
                   {c.label}
@@ -95,7 +101,7 @@ export function CloseActivity({
             ))}
           </fieldset>
         )}
-        {blank === "EXCUSED" && blanks > 0 && (
+        {blank === "EXCUSED" && (
           <Field label="เหตุผล" htmlFor="ex-reason" required error={error}>
             <input
               id="ex-reason"

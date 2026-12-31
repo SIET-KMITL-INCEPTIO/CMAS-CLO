@@ -3,7 +3,7 @@
  * Enter or when focus leaves, only when the value changed and is valid; Esc
  * puts the saved value back. While the save runs the box shows what was typed.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 type Props = {
   value: number | null
@@ -30,13 +30,18 @@ export function InlineNumber({
   const [draft, setDraft] = useState<string | null>(null)
   // What was sent, shown until the page's value catches up — not the old value flashing back.
   const [sent, setSent] = useState<{ text: string; over: number | null } | null>(null)
-  const text = draft ?? (sent && sent.over === value ? sent.text : shown)
+  // Caught up: forget it, or it would hide the real value if that ever returns to the old one.
+  if (sent && sent.over !== value) setSent(null)
+  const cancelled = useRef(false)
+  const saved = sent && sent.over === value ? sent.text : shown
+  const text = draft ?? saved
   const n = Number(text)
   const bad = draft !== null && (text.trim() === "" || !Number.isFinite(n) || n < min || n > max)
 
   const commit = () => {
     if (draft === null) return
-    if (!bad && n !== value) {
+    // Against what the box showed, so the old number typed back over an unsettled save is sent too.
+    if (!cancelled.current && !bad && (saved === "" || n !== Number(saved))) {
       const mine = { text: String(n), over: value }
       setSent(mine)
       onSave(n).then(
@@ -62,8 +67,10 @@ export function InlineNumber({
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur()
         if (e.key === "Escape") {
-          setDraft(null)
+          // blur() commits at once, with this render's draft still in hand.
+          cancelled.current = true
           e.currentTarget.blur()
+          cancelled.current = false
         }
       }}
     />

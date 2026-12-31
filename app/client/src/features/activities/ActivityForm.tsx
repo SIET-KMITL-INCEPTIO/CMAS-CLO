@@ -5,7 +5,7 @@
  * In GROUP mode there is no weight box: the group's weight decides it (N1).
  * "More" holds the pass score — shown only, never part of a CLO verdict (FR-47).
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Field } from "../../components/ui/Badges.tsx"
@@ -82,6 +82,8 @@ export function ActivityForm({
   )
   const [errors, setErrors] = useState<ActivityErrors>({})
   const save = useSaveActivity(courseId)
+  // isPending arrives a render late: a double Enter gets past it.
+  const saving = useRef(false)
 
   const groups = clos
     .map((c) => ({ clo: c, objs: criteria.objectives.filter((o) => o.cloId === c.id) }))
@@ -108,6 +110,7 @@ export function ActivityForm({
   }
 
   const submit = () => {
+    if (saving.current) return
     const e = validateActivity(
       { name, weight, maxScore, passScore, ticked },
       { byGroup, others, left, hasObjectives },
@@ -120,6 +123,14 @@ export function ActivityForm({
     setErrors(e)
     if (Object.keys(e).length) return
 
+    // Blank means half the full score. The server fills that in only for a new activity;
+    // on an edit a missing pass score keeps the old one, so it is sent.
+    const pass =
+      passScore.trim() !== ""
+        ? Number(passScore)
+        : activity
+          ? Math.round((max / 2) * 100) / 100
+          : undefined
     const body: ActivityInput = {
       name: name.trim(),
       type: t.key,
@@ -127,11 +138,12 @@ export function ActivityForm({
       assessmentMethod: m.key,
       ...(m.key === "CUSTOM" ? { assessmentLabel: m.label } : {}),
       maxScore: max,
-      ...(passScore.trim() !== "" ? { passScore: Number(passScore) } : {}),
+      ...(pass !== undefined ? { passScore: pass } : {}),
       ...(!byGroup ? { weight: w } : {}),
     }
     // Links are sent only when they changed: it costs a read and a replace of the whole matrix.
     const same = activity !== null && linksUnchanged(mine, links)
+    saving.current = true
     save.mutate(
       {
         activityId: activity?.id ?? null,
@@ -144,6 +156,7 @@ export function ActivityForm({
           onClose()
         },
         onError: (err) => {
+          saving.current = false
           // 422 carries the rule's own words (weight over 100, scores above the new full score…).
           if (err instanceof ApiError && err.status === 422 && /คะแนนเต็ม/.test(err.message))
             setErrors({ maxScore: err.message })
