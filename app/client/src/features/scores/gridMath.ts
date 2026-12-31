@@ -32,6 +32,9 @@ export function parsePaste(text: string): string[][] {
   return rows.map((r) => r.split("\t"))
 }
 
+/** More than one cell, blank ones included: "\n7" is two, "7\n" is the one Excel copies. */
+export const isBlock = (cells: string[][]) => cells.length > 1 || (cells[0]?.length ?? 0) > 1
+
 const sameValue = (a: CellValue | undefined, b: CellValue) => (a ?? null) === b
 
 /** Whether a student's cell can be written at all: enrolled, and the activity still takes scores. */

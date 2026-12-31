@@ -3,6 +3,7 @@ import type { GridActivity, GridStudent } from "./score.types.ts"
 import {
   blanksOf,
   cellText,
+  isBlock,
   parseCell,
   parsePaste,
   planFill,
@@ -62,6 +63,11 @@ describe("planPaste", () => {
       ["1", "2"],
       ["3", "4"],
     ])
+  })
+
+  it("tells a block, even one that starts blank, from a single copied value", () => {
+    for (const t of ["\n7", "\t5", "7\t", "1\n2"]) expect(isBlock(parsePaste(t))).toBe(true)
+    for (const t of ["", "7", "7\n", "7\r\n"]) expect(isBlock(parsePaste(t))).toBe(false)
   })
 
   it("writes only changed cells, with what the screen saw as `from`", () => {
