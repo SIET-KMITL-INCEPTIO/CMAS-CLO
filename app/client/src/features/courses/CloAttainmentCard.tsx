@@ -22,10 +22,13 @@ import { ChartTip } from "./ChartParts.tsx"
 import { AXIS_LINE, AXIS_TICK, HOVER_BAND } from "./chartTheme.ts"
 import { attainmentState } from "./overviewView.ts"
 
+/** Students whose result on this CLO can still change: no score yet, or not all of them (CR-03.1). */
+const waiting = (a: CloAttainment) => a.notEvaluatedCount + a.provisionalCount
+
 /** CR-04: the CLO's verdict, said the same way on every page. */
 function Verdict({ a }: { a: CloAttainment }) {
   if (a.attainment === null) return <Chip tone="nil">ยังไม่มีคะแนน</Chip>
-  const open = a.notEvaluatedCount + a.provisionalCount
+  const open = waiting(a)
   return (
     <div>
       {a.atRiskCount ? (
@@ -95,6 +98,8 @@ export function CloAttainmentCard({
           !noScores &&
           (people ? (
             <Chip tone="warn">{people} คน ยังไม่ผ่านอย่างน้อย 1 CLO</Chip>
+          ) : a?.clos.some((c) => waiting(c) > 0) ? (
+            <Chip tone="nil">ยังรอคะแนน</Chip>
           ) : (
             <Chip tone="ok">ทุกคนผ่านทุกข้อ</Chip>
           ))

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { StudentResult } from "./dashboard.types.ts"
@@ -162,5 +162,67 @@ describe("the development plan box", () => {
     open(false)
     expect(await screen.findByText("แผนพัฒนาผู้เรียน: สอบซ่อม")).toBeTruthy()
     expect(screen.queryByRole("textbox")).toBeNull()
+  })
+})
+
+/** FR-85/86: the student's own result, each missing value told apart from 0. */
+describe("the student's result", () => {
+  const show = (over: Partial<StudentResult>) => {
+    api.student.mockResolvedValue({ ...result(), ...over })
+    open()
+  }
+
+  it.each([
+    [null, "ยังประเมินไม่ครบ"],
+    [true, "ผ่านรายวิชา"],
+    [false, "ไม่ผ่านรายวิชา"],
+  ])("coursePassed %s reads %s", async (coursePassed, label) => {
+    show({ coursePassed })
+    expect(await screen.findByText(label)).toBeTruthy()
+    const others = ["ยังประเมินไม่ครบ", "ผ่านรายวิชา", "ไม่ผ่านรายวิชา"].filter((x) => x !== label)
+    for (const other of others) expect(screen.queryByText(other)).toBeNull()
+  })
+
+  it.each([
+    [0, "คะแนนรวม 0%"],
+    [null, "คะแนนรวม —"],
+  ])("a total of %s reads %s", async (totalScore, text) => {
+    show({ totalScore })
+    expect(await screen.findByText(text)).toBeTruthy()
+  })
+
+  it("keeps an activity scored 0, excused and not scored apart", async () => {
+    const activity = (
+      name: string,
+      status: StudentResult["activities"][number]["status"],
+      score: number | null,
+    ) => ({ activityId: name, name, weight: 30, maxScore: 20, score, percent: score, status })
+    show({
+      activities: [
+        activity("สอบ", "SCORED", 0),
+        activity("แล็บ", "EXCUSED", null),
+        activity("งาน", "MISSING", null),
+      ],
+    })
+    const cells = (name: string) =>
+      within(screen.getByText(name).closest("tr")!)
+        .getAllByRole("cell")
+        .slice(1)
+        .map((c) => c.textContent)
+    await screen.findByText("สอบ")
+    expect(cells("สอบ")).toEqual(["0 / 20", "0"])
+    expect(cells("แล็บ")).toEqual(["ยกเว้น", "—"])
+    expect(cells("งาน")).toEqual(["ยังไม่มีคะแนน", "—"])
+  })
+
+  it("a PASS_FAIL course shows S or U, never a letter grade (CR-06)", async () => {
+    show({ gradeScale: "PASS_FAIL", passFailResult: "S", grade: "A" })
+    expect(await screen.findByText("S")).toBeTruthy()
+    expect(screen.queryByText(/เกรด/)).toBeNull()
+  })
+
+  it("a letter-grade course shows the grade", async () => {
+    show({ grade: "B+" })
+    expect(await screen.findByText("เกรด B+")).toBeTruthy()
   })
 })

@@ -5,6 +5,7 @@
  * opens that student's detail. The class summary lives on the overview.
  */
 import { useState } from "react"
+import { useQueries } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { ChartHead, Hollow } from "../../components/page/Blocks.tsx"
@@ -15,7 +16,8 @@ import { useCan } from "../../hooks/useCan.ts"
 import { n2 } from "../clos/useClos.ts"
 import { CoursePage } from "../courses/CoursePage.tsx"
 import { useCourseContext } from "../courses/useCourseContext.ts"
-import { useScoreGrid } from "../scores/useScores.ts"
+import { scoresApi } from "../scores/scores.api.ts"
+import { scoreKeys, useScoreGrid } from "../scores/useScores.ts"
 import { dashboardApi } from "./dashboard.api.ts"
 import type { ClassResultRow } from "./dashboard.types.ts"
 import { StudentDrawer } from "./StudentDrawer.tsx"
@@ -55,6 +57,16 @@ export default function Results() {
   // The whole class in one request; the raw tab reads the score grid instead.
   const results = useClassResults(course.id, view === "percent")
   const grid = useScoreGrid(course.id, 1)
+  // The score API gives 200 students a page; the search and the table need the whole class.
+  const pages = grid.data ? Math.ceil(grid.data.meta.total / grid.data.meta.perPage) : 1
+  const moreGrids = useQueries({
+    queries: Array.from({ length: Math.max(0, pages - 1) }, (_, i) => ({
+      queryKey: scoreKeys.grid(course.id, i + 2),
+      queryFn: () => scoresApi.grid(course.id, i + 2),
+      enabled: view === "raw",
+    })),
+  })
+  const grids = [grid, ...moreGrids]
 
   const pm = att.data?.cloPassMark ?? 0
   const clos = att.data?.clos ?? []
@@ -108,7 +120,7 @@ export default function Results() {
 
   const body = () => {
     if (att.isLoading) return <Loading />
-    const failure = failureOf(att, view === "percent" ? results : grid)
+    const failure = failureOf(att, ...(view === "percent" ? [results] : grids))
     if (failure)
       return (
         <PageState {...failure} what="ผลการประเมิน">
@@ -258,9 +270,9 @@ export default function Results() {
   // has no per-CLO raw sum, and the client does not compute one (FR-88).
   const rawTab = () => {
     const acts = grid.data?.activities ?? []
-    const students = (grid.data?.students ?? []).filter(
-      (s) => s.status === "ENROLLED" && match(s.studentCode, s.name),
-    )
+    const students = grids
+      .flatMap((g) => g.data?.students ?? [])
+      .filter((s) => s.status === "ENROLLED" && match(s.studentCode, s.name))
     const totalMax = acts.reduce((t, a) => t + a.maxScore, 0)
     return (
       <div className="card overflow-hidden">
@@ -270,7 +282,7 @@ export default function Results() {
           help="ใช้อธิบายที่มาเท่านั้น — การตัดสินผ่าน CLO ใช้ % เทียบเกณฑ์ที่แท็บร้อยละราย CLO"
           right={<Chip tone="info">คะแนนเต็มรวม {n2(totalMax)}</Chip>}
         />
-        {grid.isLoading ? (
+        {grids.some((g) => g.isLoading) ? (
           <Loading className="px-4 py-6" />
         ) : students.length === 0 ? (
           <Hollow>ไม่พบนักศึกษาที่ตรงกับคำค้น</Hollow>
