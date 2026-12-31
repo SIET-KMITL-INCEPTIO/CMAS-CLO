@@ -172,7 +172,11 @@ async function envelope<T>(path: string, options: Options = {}): Promise<Envelop
 function fileNameOf(res: Response, fallback: string) {
   const cd = res.headers.get("Content-Disposition") ?? ""
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1]
-  if (utf8) return decodeURIComponent(utf8)
+  try {
+    if (utf8) return decodeURIComponent(utf8)
+  } catch {
+    /* malformed: the file is here, so save it under the plain name */
+  }
   return /filename="([^"]+)"/i.exec(cd)?.[1] ?? fallback
 }
 
