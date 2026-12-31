@@ -12,6 +12,7 @@ import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { useCan } from "../../hooks/useCan.ts"
 import { ConfirmDelete } from "../clos/ConfirmDelete.tsx"
+import type { Course } from "../courses/course.types.ts"
 import { CoursePage } from "../courses/CoursePage.tsx"
 import { useCourseContext } from "../courses/useCourseContext.ts"
 import { excelApi } from "../excel/excel.api.ts"
@@ -68,8 +69,13 @@ function ExcelGroup({
   )
 }
 
+/** A fresh page per course: the page number, an open dialog and the undo list belong to the course they began in. */
 export default function Roster() {
   const { course } = useCourseContext()
+  return <CourseRoster key={course.id} course={course} />
+}
+
+function CourseRoster({ course }: { course: Course }) {
   const can = useCan(course)
   const [page, setPage] = useState(1)
   const grid = useScoreGrid(course.id, page)
@@ -92,6 +98,8 @@ export default function Roster() {
   const canManage = can("student.write")
   const total = data?.meta.total ?? 0
   const pages = Math.max(1, Math.ceil(total / (data?.meta.perPage ?? 200)))
+  // The last page is gone (its only student was deleted): show the one before it.
+  if (data && page > pages) setPage(pages)
 
   const addButton = (
     <>
