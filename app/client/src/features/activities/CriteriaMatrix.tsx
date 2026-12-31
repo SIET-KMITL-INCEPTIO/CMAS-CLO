@@ -5,7 +5,8 @@
  * weight each CLO gets from the activities with the weight planned for it (E2).
  * Cells are stored per objective — criteriaMath does the conversion.
  */
-import { useState } from "react"
+import { useIsFetching, useQueryClient } from "@tanstack/react-query"
+import { useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { Tip } from "../../components/page/PageHeader.tsx"
@@ -13,10 +14,11 @@ import { TONE } from "../../components/ui/tone.ts"
 import { ScrollX } from "../../components/page/ScrollX.tsx"
 import type { Clo } from "../clos/clo.types.ts"
 import { n2, near100 } from "../clos/useClos.ts"
+import { courseKeys } from "../courses/useCourses.ts"
 import type { Activity, Criteria, CriteriaMeta } from "./activity.types.ts"
 import { methodText, typeGroups } from "./activityView.ts"
 import { cloShare, evenRow, setCloShare } from "./criteriaMath.ts"
-import { useReplaceCriteria } from "./useActivities.ts"
+import { activityKeys, useReplaceCriteria } from "./useActivities.ts"
 
 type Props = {
   courseId: string
@@ -43,13 +45,17 @@ function Cell({
   onSave: (v: number | null) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const cancelled = useRef(false)
   const shown = value === null ? "" : String(value)
   const text = draft ?? shown
   const bad = draft !== null && draft.trim() !== "" && !(Number(draft) > 0 && Number(draft) <= 100)
   const commit = () => {
+    // Esc blurs too, and this closure still holds the draft it threw away.
+    const drop = cancelled.current
+    cancelled.current = false
     if (draft === null) return
     const v = draft.trim() === "" ? null : Number(draft)
-    if (!bad && v !== value) onSave(v)
+    if (!drop && !bad && v !== value) onSave(v)
     setDraft(null)
   }
   return (
@@ -67,7 +73,7 @@ function Cell({
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur()
         if (e.key === "Escape") {
-          setDraft(null)
+          cancelled.current = true
           e.currentTarget.blur()
         }
       }}
@@ -84,11 +90,19 @@ export function CriteriaMatrix({
   canWrite,
   onSyncWeights,
 }: Props) {
+  const queryClient = useQueryClient()
   const replace = useReplaceCriteria(courseId)
   const { cells, objectives, meta } = criteria
   const cols = clos.filter((c) => objectives.some((o) => o.cloId === c.id))
-  const write = (next: typeof cells) =>
-    replace.mutate(next, { onError: (err) => toast.error(err.message) })
+  // Built on the newest matrix, not the one last drawn: the save replaces all of it.
+  // mutateAsync, because mutate's own onError is skipped once another edit follows.
+  const write = (edit: (now: typeof cells) => typeof cells) => {
+    const now = queryClient.getQueryData<Criteria>(activityKeys.criteria(courseId))
+    replace.mutateAsync(edit(now?.cells ?? cells)).catch((err: Error) => toast.error(err.message))
+  }
+  // The computed CLO weights come from the server: until they are back they are the old ones.
+  const reloading = useIsFetching({ queryKey: courseKeys.one(courseId) }) > 0
+  const stale = replace.isPending || reloading
 
   const rowSum = (id: string) => meta.activityWeightSums[id] ?? 0
   const unlinked = activities.filter((a) => meta.unlinkedActivityIds.includes(a.id))
@@ -152,7 +166,12 @@ export function CriteriaMatrix({
           )}
         </div>
         {!problems.length && !sumBad && gap.length > 0 && canWrite && (
-          <button type="button" className="btn btn-quiet no-print" onClick={onSyncWeights}>
+          <button
+            type="button"
+            className="btn btn-quiet no-print"
+            disabled={stale}
+            onClick={onSyncWeights}
+          >
             ใช้ค่าที่คำนวณได้ทุกข้อ
           </button>
         )}
@@ -223,7 +242,7 @@ export function CriteriaMatrix({
                             title={`${a.name} → CLO ${c.number}`}
                             disabled={!canWrite}
                             onSave={(next) =>
-                              write(setCloShare(cells, objectives, a.id, c.id, next))
+                              write((now) => setCloShare(now, objectives, a.id, c.id, next))
                             }
                           />
                         </td>
@@ -237,7 +256,7 @@ export function CriteriaMatrix({
                         <button
                           type="button"
                           className="no-print mt-1 ml-auto block text-[12.5px] text-dim underline underline-offset-2"
-                          onClick={() => write(evenRow(cells, objectives, a.id))}
+                          onClick={() => write((now) => evenRow(now, objectives, a.id))}
                         >
                           แบ่งเท่ากัน
                         </button>

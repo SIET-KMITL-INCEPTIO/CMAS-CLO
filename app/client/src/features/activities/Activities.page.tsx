@@ -6,7 +6,8 @@
  * and 4), so the page carries no tabs of its own. The list groups by type; in GROUP mode a group's weight is
  * typed at its head and shared out by full score (N1).
  */
-import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { useCan } from "../../hooks/useCan.ts"
@@ -14,12 +15,14 @@ import { ConfirmDelete } from "../clos/ConfirmDelete.tsx"
 import { near100, useCloList, useObjectivesOf, useSetCloWeights } from "../clos/useClos.ts"
 import { CoursePage } from "../courses/CoursePage.tsx"
 import { useCourseContext } from "../courses/useCourseContext.ts"
+import type { Course } from "../courses/course.types.ts"
 import type { Activity } from "./activity.types.ts"
 import { ActivityForm } from "./ActivityForm.tsx"
 import { ActivityTable } from "./ActivityTable.tsx"
 import { typeGroups } from "./activityView.ts"
 import { CriteriaMatrix } from "./CriteriaMatrix.tsx"
 import {
+  activityKeys,
   useActivityList,
   useCriteria,
   useDeleteActivity,
@@ -35,8 +38,13 @@ import { ScrollX } from "../../components/page/ScrollX.tsx"
 
 type View = "list" | "matrix"
 
+/** A fresh page per course: an open form or a waiting save belongs to the course it began in. */
 export default function Activities() {
   const { course } = useCourseContext()
+  return <CourseActivities key={course.id} course={course} />
+}
+
+function CourseActivities({ course }: { course: Course }) {
   const can = useCan(course)
   const write = can("activity.write")
   const [params] = useSearchParams()
@@ -90,8 +98,34 @@ export default function Activities() {
       onError: failed,
     })
   }
-  const setGroupWeight = (key: string, weight: number) =>
-    shown(mode.mutateAsync({ mode: "GROUP", weights: { ...meta!.groupWeights, [key]: weight } }))
+  /**
+   * The server replaces every group's weight at once, so edits go one at a time, each on
+   * top of what is saved by then. A success goes into the cached list without waiting for
+   * the reload; a failure leaves nothing behind for the next edit to carry.
+   */
+  const queryClient = useQueryClient()
+  const lastGroupSave = useRef<Promise<unknown>>(Promise.resolve())
+  const setGroupWeight = (key: string, weight: number) => {
+    const listKey = activityKeys.list(course.id)
+    const save = async () => {
+      const now = queryClient.getQueryData<typeof list.data>(listKey) ?? list.data!
+      // A group whose last activity is gone keeps its row, and the server refuses its key.
+      const weights = Object.fromEntries(
+        typeGroups(now.activities).flatMap((g) => {
+          const w = g.key === key ? weight : now.meta.groupWeights[g.key]
+          return w === undefined ? [] : [[g.key, w]]
+        }),
+      )
+      await mode.mutateAsync({ mode: "GROUP", weights })
+      queryClient.setQueryData<typeof list.data>(
+        listKey,
+        (old) => old && { ...old, meta: { ...old.meta, groupWeights: weights } },
+      )
+    }
+    const saved = lastGroupSave.current.then(save)
+    lastGroupSave.current = saved.catch(() => undefined)
+    return shown(saved)
+  }
 
   const syncCloWeights = () => {
     const rows = (clos.data?.clos ?? []).filter(

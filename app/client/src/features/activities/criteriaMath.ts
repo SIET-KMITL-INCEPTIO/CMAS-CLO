@@ -8,7 +8,7 @@
  *   · linking it the first time splits by the objectives' own weights
  *   · clearing it removes the activity from every objective of the CLO
  */
-import type { Cell, Criteria } from "./activity.types.ts"
+import type { Cell, Criteria, CriteriaMeta } from "./activity.types.ts"
 
 type Objective = Criteria["objectives"][number]
 
@@ -76,6 +76,27 @@ export function setCloShare(
       parts[i]! > 0 ? [{ activityId, objectiveId: b.objectiveId, weight: parts[i]! }] : [],
     ),
   ]
+}
+
+/**
+ * The matrix with its cells replaced and the numbers the page reads from them
+ * redone, for the moment before the server answers. What only the server works
+ * out (the CLO weights) stays as it was until the reload.
+ */
+export function withCells<T extends Criteria & { meta: CriteriaMeta }>(old: T, cells: Cell[]): T {
+  const sums: Record<string, number> = {}
+  for (const c of cells) sums[c.activityId] = cents((sums[c.activityId] ?? 0) + c.weight)
+  const measured = new Set(cells.map((c) => c.objectiveId))
+  return {
+    ...old,
+    cells,
+    meta: {
+      ...old.meta,
+      activityWeightSums: sums,
+      unlinkedActivityIds: old.activities.filter((a) => !(a.id in sums)).map((a) => a.id),
+      unmeasuredObjectiveIds: old.objectives.filter((o) => !measured.has(o.id)).map((o) => o.id),
+    },
+  }
 }
 
 /** "แบ่งเท่ากัน" on a row: the activity's 100% spread evenly over the CLOs it already touches. */
