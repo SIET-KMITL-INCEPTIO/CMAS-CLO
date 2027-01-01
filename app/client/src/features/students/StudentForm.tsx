@@ -29,8 +29,11 @@ export function StudentForm({
   const add = useAddStudent(courseId)
   const edit = useEditStudent()
   const busy = add.isPending || edit.isPending
+  // isPending arrives a render late and Enter ignores it: a double Enter gets past the button.
+  const saving = useRef(false)
 
   const submit = (again: boolean) => {
+    if (saving.current) return
     const e: Errors = {}
     if (!code.trim()) e.studentCode = "กรอกรหัสนักศึกษาก่อน"
     else if (code.trim().length > 20) e.studentCode = "รหัสยาวเกิน 20 ตัวอักษร"
@@ -38,21 +41,33 @@ export function StudentForm({
     setErrors(e)
     if (Object.keys(e).length) return
     const body = { studentCode: code.trim(), name: name.trim() }
-    const done = () => {
-      toast.success(student ? "บันทึกแล้ว" : `เพิ่ม ${body.studentCode} แล้ว`)
+    saving.current = true
+    let shown = false
+    // These two run only while the form is up; the answer is told even after it was dismissed.
+    const onSuccess = () => {
+      saving.current = false
       if (again && !student) {
         setCode("")
         setName("")
         codeBox.current?.focus()
       } else onClose()
     }
-    const fail = (err: Error) => {
+    const onError = (err: Error) => {
+      saving.current = false
       // 409: the code is already on this course (unique per course).
-      if (err instanceof ApiError && err.status === 409) setErrors({ studentCode: err.message })
-      else toast.error(err.message)
+      if (!(err instanceof ApiError && err.status === 409)) return
+      shown = true
+      setErrors({ studentCode: err.message })
     }
-    if (student) edit.mutate({ studentId: student.id, body }, { onSuccess: done, onError: fail })
-    else add.mutate(body, { onSuccess: done, onError: fail })
+    const sent = student
+      ? edit.mutateAsync({ studentId: student.id, body }, { onSuccess, onError })
+      : add.mutateAsync(body, { onSuccess, onError })
+    sent.then(
+      () => toast.success(student ? "บันทึกแล้ว" : `เพิ่ม ${body.studentCode} แล้ว`),
+      (err: Error) => {
+        if (!shown) toast.error(err.message)
+      },
+    )
   }
 
   return (

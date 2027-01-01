@@ -3,7 +3,7 @@
  * a sentence that says what to do instead — changing your own role, removing
  * the last active ADMIN, and making an instructor of a course an ADMIN (D-1).
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Field } from "../../components/ui/Badges.tsx"
@@ -23,8 +23,11 @@ export function UserForm({
   const [role, setRole] = useState<Role>(user.role)
   const [error, setError] = useState<string | null>(null)
   const update = useUpdateUser()
+  // isPending arrives a render late and Enter ignores it: a double Enter gets past the button.
+  const saving = useRef(false)
 
   const submit = () => {
+    if (saving.current) return
     const trimmed = name.trim()
     if (!trimmed) return setError("กรอกชื่อ")
     const body = {
@@ -32,14 +35,13 @@ export function UserForm({
       ...(role !== user.role ? { role } : {}),
     }
     if (Object.keys(body).length === 0) return onClose()
-    update.mutate(
-      { id: user.id, ...body },
-      {
-        onSuccess: () => {
-          toast.success("บันทึกแล้ว")
-          onClose()
-        },
-        onError: (e) => toast.error(e.message),
+    saving.current = true
+    // onSuccess runs only while the form is up; the answer is told even after it was dismissed.
+    update.mutateAsync({ id: user.id, ...body }, { onSuccess: onClose }).then(
+      () => toast.success("บันทึกแล้ว"),
+      (e: Error) => {
+        saving.current = false
+        toast.error(e.message)
       },
     )
   }

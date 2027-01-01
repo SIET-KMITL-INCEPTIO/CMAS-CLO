@@ -3,10 +3,11 @@
  * first sign-in. It is ACTIVE at once and has no password — the owner opens
  * it with Google or an email link, both of which find it by email.
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
 import { Field } from "../../components/ui/Badges.tsx"
+import { ApiError } from "../../lib/apiClient.ts"
 import { ROLE_TH, type Role } from "../../types/user.types.ts"
 import { useCreateUser } from "./useUsers.ts"
 
@@ -20,27 +21,43 @@ export function NewUserForm({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>("INSTRUCTOR")
   const [errors, setErrors] = useState<Errors>({})
   const create = useCreateUser()
+  // isPending arrives a render late and Enter ignores it: a double Enter gets past the button.
+  const saving = useRef(false)
 
   const submit = () => {
+    if (saving.current) return
     const next: Errors = {}
     const to = email.trim().toLowerCase()
     if (!EMAIL_RE.test(to)) next.email = "กรอกอีเมลให้ถูกต้อง เช่น name@kmitl.ac.th"
     if (!name.trim()) next.name = "กรอกชื่อ-สกุล"
     setErrors(next)
     if (next.email || next.name) return
-    create.mutate(
-      { email: to, name: name.trim(), role },
-      {
-        onSuccess: (u) => {
+    saving.current = true
+    let shown = false
+    // These two run only while the form is up; the answer is told even after it was dismissed.
+    create
+      .mutateAsync(
+        { email: to, name: name.trim(), role },
+        {
+          onSuccess: onClose,
+          onError: (e) => {
+            saving.current = false
+            // 409 names the fix ("ค้นหาแล้วแก้ไขบัญชีเดิมแทน"); keep it beside the field.
+            if (!(e instanceof ApiError && e.status === 409)) return
+            shown = true
+            setErrors({ email: e.message })
+          },
+        },
+      )
+      .then(
+        (u) =>
           toast.success(
             `เพิ่มบัญชี ${u.name} แล้ว · เข้าสู่ระบบด้วย Google หรือลิงก์ทางอีเมลได้ทันที`,
-          )
-          onClose()
+          ),
+        (e: Error) => {
+          if (!shown) toast.error(e.message)
         },
-        // 409 names the fix ("ค้นหาแล้วแก้ไขบัญชีเดิมแทน"); keep it beside the field.
-        onError: (e) => setErrors({ email: e.message }),
-      },
-    )
+      )
   }
 
   return (
