@@ -6,7 +6,7 @@
  * class-wide results endpoint (G3, issue #33): a total is an attainment
  * number and has one calculation, on the server (FR-88).
  */
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { Modal } from "../../components/overlay/Sheet.tsx"
@@ -95,6 +95,18 @@ function CourseRoster({ course }: { course: Course }) {
 
   const data = grid.data
   const failed = (err: Error) => toast.error(err.message)
+  /**
+   * ถอน / คืนสถานะ, one at a time per student: the server refuses the second of a double click.
+   * mutateAsync, because mutate's callbacks tell only the last of several students.
+   */
+  const moving = useRef(new Set<string>())
+  const move = (s: GridStudent, by: typeof withdraw, done: string) => {
+    if (moving.current.has(s.id)) return
+    moving.current.add(s.id)
+    by.mutateAsync(s.id)
+      .then(() => toast.success(done), failed)
+      .finally(() => moving.current.delete(s.id))
+  }
   const canManage = can("student.write")
   const total = data?.meta.total ?? 0
   const pages = Math.max(1, Math.ceil(total / (data?.meta.perPage ?? 200)))
@@ -171,16 +183,8 @@ function CourseRoster({ course }: { course: Course }) {
           actions={{
             edit: setForm,
             withdraw: (s) =>
-              withdraw.mutate(s.id, {
-                onSuccess: () =>
-                  toast.success(`${s.studentCode} ถอนรายวิชาแล้ว — คะแนนเดิมยังอยู่`),
-                onError: failed,
-              }),
-            restore: (s) =>
-              restore.mutate(s.id, {
-                onSuccess: () => toast.success(`${s.studentCode} กลับเข้ารายวิชาแล้ว`),
-                onError: failed,
-              }),
+              move(s, withdraw, `${s.studentCode} ถอนรายวิชาแล้ว — คะแนนเดิมยังอยู่`),
+            restore: (s) => move(s, restore, `${s.studentCode} กลับเข้ารายวิชาแล้ว`),
             remove: setDeleting,
           }}
         />

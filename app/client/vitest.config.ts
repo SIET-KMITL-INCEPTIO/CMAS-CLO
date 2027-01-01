@@ -35,7 +35,10 @@ export default defineConfig({
       // 2026-12-08 (vitest 5): v8 coverage counts branches and functions from the AST now, so the same
       // code and tests read lower. On develop: lines 34.0, functions 55.2, branches 84.5; new: 31.3, 26.2, 32.9. Floors below are that reading, rounded down;
       // the test count is unchanged (281). Ratchet from here.
-      thresholds: { lines: 22, statements: 22, functions: 26, branches: 32 },
+      // 2026-12-31 (#222): users, grading and roster tests, and the ones before them, measure
+      // 86.3 / 85.6 / 77.0 / 82.6 (lines / statements / functions / branches). Rounded down; functions one
+      // lower, or the first new handler without a test would already fail.
+      thresholds: { lines: 86, statements: 85, functions: 76, branches: 82 },
     },
   },
 })

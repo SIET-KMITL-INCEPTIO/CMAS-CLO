@@ -9,7 +9,9 @@ import { Drawer } from "../../components/overlay/Sheet.tsx"
 import { Chip, Pill } from "../../components/ui/Badges.tsx"
 import { ROLE_TH } from "../../types/user.types.ts"
 import { useAuthEvents, useUser } from "./useUsers.ts"
+import { failureOf } from "../../components/page/failureOf.ts"
 import { Loading } from "../../components/page/Loading.tsx"
+import { PageState } from "../../components/page/PageState.tsx"
 import { formatDateTime } from "../../lib/dateTime.ts"
 import { ACTION_TH, detailText } from "./authEventText.ts"
 
@@ -20,7 +22,14 @@ function History({ userId }: { userId: string }) {
   const q = useAuthEvents(userId, page)
   const total = q.data?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / PER_PAGE))
+  const failure = failureOf(q)
   if (q.isLoading) return <Loading />
+  if (failure)
+    return (
+      <PageState {...failure} what="ประวัติการใช้งาน">
+        {null}
+      </PageState>
+    )
   if (!q.data?.events.length) return <div className="text-[14px] text-dim">ยังไม่มีประวัติ</div>
   return (
     <>
@@ -71,6 +80,7 @@ function History({ userId }: { userId: string }) {
 export function UserDrawer({ userId, onClose }: { userId: string | null; onClose: () => void }) {
   const q = useUser(userId)
   const u = q.data
+  const failure = failureOf(q)
   return (
     <Drawer
       open={userId !== null}
@@ -78,7 +88,11 @@ export function UserDrawer({ userId, onClose }: { userId: string | null; onClose
       title={u?.name ?? "บัญชีผู้ใช้"}
       sub={u?.email}
     >
-      {q.isLoading || !u ? (
+      {failure ? (
+        <PageState {...failure} what="บัญชีผู้ใช้">
+          {null}
+        </PageState>
+      ) : !u ? (
         <Loading />
       ) : (
         <div className="space-y-5">
